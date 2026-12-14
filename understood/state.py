@@ -55,6 +55,18 @@ class State:
                 continue
         return sorted(out, key=lambda l: l.get("created", ""))
 
+    def remove_lesson(self, lesson_id: str) -> bool:
+        """Moved aside rather than deleted, so a lesson removed by mistake can be put back by hand."""
+        lesson_id = "".join(c for c in str(lesson_id) if c.isalnum() or c in "_-")[:40]
+        src = self.lessons_dir / f"{lesson_id}.json"
+        if not lesson_id or not src.is_file():
+            return False
+        with self.lock:
+            dest = self.base / "removed"
+            dest.mkdir(exist_ok=True)
+            src.replace(dest / src.name)
+        return True
+
     def add_lesson(self, lesson: dict):
         with self.lock:
             (self.lessons_dir / f"{lesson['id']}.json").write_text(

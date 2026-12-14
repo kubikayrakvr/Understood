@@ -157,9 +157,14 @@ class PhoneLink:
                     if saved:
                         link.on_made(saved)
                     return self._send(200, {"saved": saved})
-                if self.path in ("/skip", "/feedback"):
+                if self.path in ("/skip", "/feedback", "/remove"):
                     if not self._device():
                         return self._send(401, {"error": "not paired"})
+                    if self.path == "/remove":
+                        ids = [i for i in (body.get("ids") or [])[:100] if link.state.remove_lesson(i)]
+                        if ids:
+                            link.on_made([])   # refreshes the window
+                        return self._send(200, {"removed": ids})
                     if self.path == "/skip":
                         return self._send(200, {"ok": jobs.skip(link.state, body.get("token", ""))})
                     return self._send(200, {"saved": jobs.add_feedback(link.state, body.get("items"))})

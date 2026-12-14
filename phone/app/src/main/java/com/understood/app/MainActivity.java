@@ -151,6 +151,8 @@ public class MainActivity extends Activity {
             try { link.addFeedback(new JSONObject(json)); } catch (JSONException ignored) { }
         }
 
+        @JavascriptInterface public void removeLesson(String id) { link.removeLesson(id); runSync(true); }
+
         @JavascriptInterface public void skip(String pcId, String token) { link.skip(pcId, token); runSync(true); }
 
         /** A newer app is on the computer: download it in the browser, which then offers to install it. */

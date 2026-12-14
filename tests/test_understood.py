@@ -388,6 +388,17 @@ class PhoneLinkTests(unittest.TestCase):
         self.assertIn(str(ws / "isr.c"), self.state.d["taught"])
         self.state.d["folders"] = []
 
+    def test_phone_removes_a_lesson(self):
+        (made,), _ = lesson.parse(text_lesson("To be removed"))
+        made = lesson.finish(made, "ws/x.py")
+        self.state.add_lesson(made)
+        tok = self.http("POST", "/pair", body={"device": "Tidy Phone"})[1]["token"]
+        self.assertEqual(self.http("POST", "/remove", body={"ids": [made["id"]]})[0], 401)
+        _, r = self.http("POST", "/remove", token=tok, body={"ids": [made["id"], "nope", "../understood"]})
+        self.assertEqual(r["removed"], [made["id"]])
+        self.assertNotIn(made["id"], [l["id"] for l in self.http("GET", "/lessons", token=tok)[1]["lessons"]])
+        self.assertTrue((self.state.base / "removed" / f"{made['id']}.json").is_file())   # kept aside
+
     def test_serves_phone_app(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/app", timeout=5) as r:
             body = r.read()

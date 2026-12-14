@@ -115,6 +115,9 @@ p { margin: 0 0 14px; }
 .dock .primary { max-width: 516px; margin: 0 auto; }
 .takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
 .score { font: 400 48px var(--serif); color: var(--teal); }
+.lhead { display: flex; justify-content: space-between; align-items: baseline; }
+.lhead button { font-size: 14px; font-weight: 600; color: var(--teal); padding: 6px 2px; }
+.list .item .rm { margin-left: auto; flex: none; font-size: 14px; font-weight: 600; color: var(--no); padding: 8px 4px; }
 .more2 { display: flex; gap: 10px; } .more2 .ghost { flex: 1; margin: 0; }
 
 /* sheet */
@@ -145,6 +148,7 @@ const N = window.Android || {
   saveLessons: (j) => { window.DEMO = (window.DEMO || []).concat(JSON.parse(j).map(l => ({ ...l, local: true }))); window.DEMO_JOBS = []; return "ok"; },
   clipboard: () => window.DEMO_CLIP || "", copy: t => { window.DEMO_CLIP = t; }, forget: () => {}, quietSync: () => {},
   feedback: () => {}, skip: () => { window.DEMO_JOBS = []; }, update: () => {},
+  removeLesson: id => { window.DEMO = (window.DEMO || []).filter(l => l.id !== id); },
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -164,6 +168,7 @@ function ago(t) { if (!t) return "never"; const s = (Date.now() - t) / 1000; ret
 // Back button (Android) — returns "true" when handled.
 window.back = () => {
   if ($(".sheet")) { $(".sheet").remove(); return true; }
+  if (editing) { editing = false; home(); return true; }
   if (view.name !== "home") { home(); return true; }
   return false;
 };
@@ -179,8 +184,10 @@ function fileList(files) {
   return names.length <= 3 ? names.join(", ") : names.slice(0, 3).join(", ") + ` and ${names.length - 3} more`;
 }
 
+let editing = false;
 function home() {
   view = { name: "home" }; load();
+  if (!lessons.length) editing = false;
   const st = JSON.parse(N.status());
   const pcs = st.computers;
   const status = st.syncing ? `<span class="spin" style="width:12px;height:12px;border-width:2px"></span>Checking for new lessons…`
@@ -202,6 +209,7 @@ function home() {
   // Finish what you started before starting something new.
   const next = lessons.find(l => !P(l.id).done && P(l.id).step > 0) || lessons.find(l => !P(l.id).done) || null;
   const rest = lessons.filter(l => l !== next);
+  if (editing) return editList(h);
   if (pend) h += pendingCard(pend);
   if (next) {
     const p = P(next.id), started = p.step > 0;
@@ -220,17 +228,19 @@ function home() {
       : `<div class="empty" style="padding-top:12vh"><h1>No lessons yet</h1><p class="mute">When you or your agents change code in your folders, it shows up here and you can turn it into lessons.</p></div>`;
   }
   if (rest.length) {
-    h += `<div class="kicker">${next ? "Other lessons" : "Your lessons"}</div><div class="list">` + rest.map(l => {
+    h += `<div class="lhead"><div class="kicker">${next ? "Other lessons" : "Your lessons"}</div><button id="edit">Edit</button></div><div class="list">` + rest.map(l => {
       const p = P(l.id), frac = p.done ? 1 : p.step / l.steps.length;
       const fresh = !p.done && !p.step && !Object.keys(p.answers).length;
       return `<button class="item" data-id="${l.id}">${ring(frac)}<div><div class="t">${esc(l.title)}${fresh ? `<span class="pill">New</span>` : ""}</div><div class="s">${p.done ? "Done · " + firstTry(l) + " right first time" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `${l.steps.length} steps`}</div></div></button>`;
     }).join("") + `</div>`;
   }
+  if (!rest.length && lessons.length) h += `<button class="linkish" id="edit" style="margin-top:28px">Remove lessons</button>`;
   h += `</div>`;
   app.innerHTML = h;
   if (next) $("#start").onclick = () => open(next.id);
   document.querySelectorAll(".item").forEach(b => b.onclick = () => open(b.dataset.id, true));
   $("#st").onclick = computers;
+  if ($("#edit")) $("#edit").onclick = () => { editing = true; home(); };
   if (newer) $("#upd").onclick = () => { N.update(newer.host, newer.port || 47820); toast("Downloading… then tap the file to install"); };
   if ($("#rev")) $("#rev").onclick = () => review(due.slice(0, 5));
   wire(job, pend);
@@ -238,6 +248,30 @@ function home() {
 
 // Files left out of the next request, by job token.
 let leaveOut = { token: "", off: new Set() };
+// Editing the list: remove lessons you're done with (here and on the computer they came from).
+function editList(h) {
+  h += `<div class="lhead"><div class="kicker">Your lessons</div><button id="done">Done</button></div><div class="list">` + lessons.map(l => {
+    const p = P(l.id);
+    return `<div class="item">${ring(p.done ? 1 : p.step / l.steps.length)}<div><div class="t">${esc(l.title)}</div><div class="s">${p.done ? "Done" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `${l.steps.length} steps`}</div></div><button class="rm" data-id="${esc(l.id)}">Remove</button></div>`;
+  }).join("") + `</div><p class="fine mute small" style="margin-top:16px">Removed lessons also go from your computer. Your code isn't touched.</p></div>`;
+  app.innerHTML = h;
+  $("#st").onclick = computers;
+  $("#done").onclick = () => { editing = false; home(); };
+  document.querySelectorAll(".rm").forEach(b => b.onclick = () => {
+    if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Tap to remove"; return; }
+    removeLesson(b.dataset.id);
+    home();
+  });
+}
+
+function removeLesson(id) {
+  N.removeLesson(id);
+  delete progress[id];
+  for (const k of Object.keys(progress._r || {})) if (k.startsWith(id + ":")) delete progress._r[k];
+  save();
+  toast("Removed");
+}
+
 function jobCard(job) {
   const n = job.files.length;
   if (leaveOut.token !== job.token) leaveOut = { token: job.token, off: new Set() };
@@ -531,9 +565,15 @@ function finish() {
     ${l.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${l.takeaways.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
     <div class="kicker">Want more?</div>
     <div class="more2"><button class="ghost" id="deeper">Go deeper</button><button class="ghost" id="again">Explain it differently</button></div>
+    <button class="linkish" id="rmthis" style="margin-top:18px">Remove this lesson</button>
   </div><div class="dock"><button class="primary" id="h">Back to lessons</button></div>`;
   $("#h").onclick = home;
   $("#deeper").onclick = () => moreSheet(l, "deeper");
+  $("#rmthis").onclick = () => {
+    const b = $("#rmthis");
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to remove it"; return; }
+    removeLesson(l.id); home();
+  };
   $("#again").onclick = () => moreSheet(l, "again");
 }
 

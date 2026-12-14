@@ -186,6 +186,7 @@ final class Link {
         if (o == null) { o = new JSONObject(); all.put(pcId, o); }
         if (o.optJSONArray("feedback") == null) o.put("feedback", new JSONArray());
         if (o.optJSONArray("skips") == null) o.put("skips", new JSONArray());
+        if (o.optJSONArray("removes") == null) o.put("removes", new JSONArray());
         return o;
     }
 
@@ -219,6 +220,34 @@ final class Link {
         }
     }
 
+    /** Removed here: gone from this phone now, and from the computer it came from at the next sync. */
+    void removeLesson(String id) {
+        synchronized (LOCK) {
+            id = id.replaceAll("[^A-Za-z0-9_-]", "");
+            File f = new File(lessonsDir(), id + ".json");
+            JSONObject l = readLesson(f);
+            f.delete();
+            if (l == null || l.optBoolean("local") || l.optString("from").isEmpty()) return;
+            try {
+                JSONObject all = outbox();
+                outboxFor(all, l.optString("from")).getJSONArray("removes").put(id);
+                prefs.edit().putString("outbox", all.toString()).apply();
+            } catch (JSONException ignored) { }
+        }
+    }
+
+    private java.util.Set<String> removing() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        JSONObject all = outbox();
+        java.util.Iterator<String> it = all.keys();
+        while (it.hasNext()) {
+            JSONObject o = all.optJSONObject(it.next());
+            JSONArray r = o == null ? null : o.optJSONArray("removes");
+            for (int i = 0; r != null && i < r.length(); i++) out.add(r.optString(i));
+        }
+        return out;
+    }
+
     private void flushOutbox(JSONObject pc) {
         JSONObject all = outbox();
         JSONObject o = all.optJSONObject(pc.optString("id"));
@@ -228,6 +257,11 @@ final class Link {
             if (f != null && f.length() > 0) {
                 http("POST", base(pc) + "/feedback", pc.optString("token"), new JSONObject().put("items", f).toString(), 8000);
                 o.put("feedback", new JSONArray());
+            }
+            JSONArray rm = o.optJSONArray("removes");
+            if (rm != null && rm.length() > 0) {
+                http("POST", base(pc) + "/remove", pc.optString("token"), new JSONObject().put("ids", rm).toString(), 8000);
+                o.put("removes", new JSONArray());
             }
             JSONArray s = o.optJSONArray("skips");
             while (s != null && s.length() > 0) {
@@ -351,6 +385,7 @@ final class Link {
             List<JSONObject> discovered = null;
             int reached = 0;
             java.util.Map<String, java.util.Set<String>> listed = new java.util.HashMap<>();
+            java.util.Set<String> gone = removing();
             for (int i = 0; i < pcs.length(); i++) {
                 JSONObject pc = pcs.optJSONObject(i);
                 if (pc == null) continue;
@@ -395,7 +430,7 @@ final class Link {
                         String id = l.getString("id").replaceAll("[^A-Za-z0-9_-]", "");
                         ids.add(id);
                         File f = new File(lessonsDir(), id + ".json");
-                        if (f.exists()) continue;
+                        if (f.exists() || gone.contains(id)) continue;   // removed here; the computer hears soon
                         l.put("from", pc.optString("id"));
                         writeLesson(f, l);
                         added.add(l.optString("title", "New lesson"));
