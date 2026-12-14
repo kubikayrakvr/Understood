@@ -7,8 +7,9 @@ android {
         applicationId "com.understood.app"
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName "1.0"
+        // Minutes since 2026, so every build is newer than the last and the phone can tell it needs updating.
+        versionCode(((System.currentTimeMillis() - 1767225600000L).intdiv(60000L)) as int)
+        versionName "1." + new Date().format("yyMMdd.HHmm")
     }
     buildTypes {
         release {

@@ -34,7 +34,8 @@ def current(state) -> dict | None:
         token = "U" + secrets.token_hex(4).upper()
         rec = {"token": token, "key": key, "created": time.time(),
                "files": [c.label for c, _, _ in parts],
-               "request": lesson.request(token, [(c.label, n, s) for c, n, s in parts], state.d["concepts"]),
+               "request": lesson.request(token, [(c.label, n, s) for c, n, s in parts], state.d["concepts"],
+                                          state.d["feedback"]),
                "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]} for c, _, _ in parts}}
         (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
         state.d["job"] = {"token": token, "key": key}
@@ -75,6 +76,36 @@ def accept(state, token: str, items: list) -> list[str]:
                 state.d.pop("job")
             state.save()
     return saved
+
+
+def skip(state, token: str) -> bool:
+    """I don't want lessons on this code: count it as taught so it stops coming up."""
+    token = re.sub(r"[^A-Za-z0-9]", "", str(token))[:20]
+    rec = _load(state, token) if token else None
+    if not rec:
+        return False
+    with state.lock:
+        for path, snap in rec["snapshot"].items():
+            state.d["taught"][path] = snap
+        (state.jobs_dir / f"{token}.json").unlink(missing_ok=True)
+        if (state.d.get("job") or {}).get("token") == token:
+            state.d.pop("job")
+        state.save()
+    return True
+
+
+def add_feedback(state, items) -> int:
+    n = 0
+    with state.lock:
+        for f in (items or [])[:50]:
+            if isinstance(f, dict) and f.get("kind") in ("easy", "confusing"):
+                state.d["feedback"].append({"lesson": str(f.get("lesson", ""))[:80], "step": str(f.get("step", ""))[:120],
+                                            "kind": f["kind"]})
+                n += 1
+        state.d["feedback"] = state.d["feedback"][-30:]
+        if n:
+            state.save()
+    return n
 
 
 def _load(state, token):

@@ -3,13 +3,13 @@ const L = require("../phone/app/src/main/assets/lesson.js");
 const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const lessons = input.bodies.map(b => {
   const r = L.parse(b);
-  return { problems: r.problems, made: r.made.map(summary) };
+  return { problems: r.problems, made: r.made.map(summary), fix: L.qualityIssues(r.made) };
 });
 const exprs = input.exprs.map(e => { try { return L.arithmetic(e); } catch (x) { return null; } });
 const extracts = input.extracts.map(([clip, tok]) => [L.extract(clip, tok), L.looksLikeReply(clip)]);
 process.stdout.write(JSON.stringify({ lessons, exprs, extracts }));
 function summary(l) {
-  return { title: l.title, summary: l.summary, takeaways: l.takeaways, notes: l.notes,
+  return { title: l.title, summary: l.summary, takeaways: l.takeaways, notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,
       choices: s.choices ? [...s.choices].sort() : null, right: s.choices ? s.choices[s.answer] : null,
       hint: s.hint || null, reveal: s.reveal || null })) };

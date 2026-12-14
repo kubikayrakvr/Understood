@@ -58,6 +58,15 @@ p { margin: 0 0 14px; }
 .pcrow .s { font-size: 13px; color: var(--mute); }
 .pcrow button { font-size: 14px; font-weight: 600; color: var(--no); padding: 8px 4px; }
 .empty h1 { margin-top: 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
+.chip { font-size: 14px; padding: 7px 12px; border-radius: 18px; border: 1.5px solid var(--teal); color: var(--teal); background: var(--tint); }
+.chip.off { border-color: var(--line); color: var(--faint); background: none; text-decoration: line-through; }
+.make input { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 12px; font: 15px var(--sans); background: var(--card); color: var(--ink); margin: 6px 0 14px; }
+.review { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--card); border-radius: 16px; padding: 16px 18px; box-shadow: 0 1px 3px #0001; }
+.review .n { font: 400 30px var(--serif); color: var(--teal); min-width: 1.2em; text-align: center; }
+.review .s { font-size: 13px; color: var(--mute); }
+.update { display: block; width: 100%; text-align: left; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--tint); color: var(--teal); font-size: 14px; }
+.update b { float: right; }
 
 /* lesson */
 .top { position: sticky; top: 0; background: var(--paper); padding: 12px 0 10px; display: flex; align-items: center; gap: 12px; z-index: 2; }
@@ -97,6 +106,11 @@ p { margin: 0 0 14px; }
 .fb.no { background: var(--no-bg); color: var(--no); }
 .fb .more { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--no); text-decoration: underline; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.rate { display: flex; gap: 8px; justify-content: flex-end; margin: 22px 0 0; }
+.rate button { font-size: 13px; color: var(--faint); padding: 6px 10px; border-radius: 14px; border: 1px solid var(--line); }
+.rate button.on { color: var(--teal); border-color: var(--teal); background: var(--tint); }
+.rate button:disabled:not(.on) { opacity: .4; }
+.from { font-size: 13px; color: var(--mute); margin-top: 18px; }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 22px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--paper) 28%); }
 .dock .primary { max-width: 516px; margin: 0 auto; }
 .takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
@@ -129,6 +143,7 @@ const N = window.Android || {
   ask: t => console.log(t), jobs: () => JSON.stringify(window.DEMO_JOBS || []),
   saveLessons: (j) => { window.DEMO = (window.DEMO || []).concat(JSON.parse(j).map(l => ({ ...l, local: true }))); window.DEMO_JOBS = []; return "ok"; },
   clipboard: () => window.DEMO_CLIP || "", copy: t => { window.DEMO_CLIP = t; }, forget: () => {}, quietSync: () => {},
+  feedback: () => {}, skip: () => { window.DEMO_JOBS = []; }, update: () => {},
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -173,6 +188,8 @@ function home() {
   const job = JSON.parse(N.jobs()).find(j => !used().includes(j.token));
   const pend = pending();
   let h = `<div class="screen"><div class="brand">Understood<i>.</i></div><button class="status" id="st">${status}</button>`;
+  const newer = st.version && pcs.find(c => c.appVersion > st.version && c.host);
+  if (newer) h += `<button class="update" id="upd">A newer version of this app is on ${esc(newer.name)} <b>Update</b></button>`;
 
   if (!pcs.length && !lessons.length) {
     app.innerHTML = h + `<div class="empty"><h1>Learn the ideas in your own code</h1>
@@ -192,8 +209,11 @@ function home() {
       <div class="meta">${started ? `Step ${p.step + 1} of ${next.steps.length}` : `${next.steps.length} steps · about ${minutes(next)} min`}${next.source ? " · " + esc(fileList(next.source.split(", "))) : ""}</div>
       <button class="primary" id="start">${started ? "Continue" : "Start"}</button></div>`;
   }
+  const due = dueReviews();
+  if (due.length && !pend) h += `<div class="kicker">Review</div><button class="review" id="rev"><span class="n">${Math.min(due.length, 5)}</span>
+    <span><span>Questions from earlier lessons</span><br><span class="s">A minute, so what you learned stays</span></span></button>`;
   if (job && !pend) h += jobCard(job);
-  if (!next && !pend && !job) {
+  if (!next && !pend && !job && !due.length) {
     h += lessons.length
       ? `<div class="kicker">All caught up</div><p class="mute">You've done every lesson. When you change code, you'll be able to make new ones here.</p>`
       : `<div class="empty" style="padding-top:12vh"><h1>No lessons yet</h1><p class="mute">When you or your agents change code in your folders, it shows up here and you can turn it into lessons.</p></div>`;
@@ -210,19 +230,56 @@ function home() {
   if (next) $("#start").onclick = () => open(next.id);
   document.querySelectorAll(".item").forEach(b => b.onclick = () => open(b.dataset.id, true));
   $("#st").onclick = computers;
+  if (newer) $("#upd").onclick = () => { N.update(newer.host, newer.port || 47820); toast("Downloading… then tap the file to install"); };
+  if ($("#rev")) $("#rev").onclick = () => review(due.slice(0, 5));
   wire(job, pend);
 }
 
+// Files left out of the next request, by job token.
+let leaveOut = { token: "", off: new Set() };
 function jobCard(job) {
   const n = job.files.length;
+  if (leaveOut.token !== job.token) leaveOut = { token: job.token, off: new Set() };
   return `<div class="kicker">New code</div><div class="make">
     <h2>${n === 1 ? esc(base(job.files[0])) : `${n} changed files`}</h2>
-    <p class="files">${esc(n === 1 ? job.files[0] : fileList(job.files))}${job.pcName ? " · on " + esc(job.pcName) : ""}</p>
+    ${n === 1 ? `<p class="files">${esc(job.files[0])}${job.pcName ? " · on " + esc(job.pcName) : ""}</p>`
+      : `<div class="chips">${job.files.map((f, k) => `<button class="chip${leaveOut.off.has(f) ? " off" : ""}" data-k="${k}">${esc(base(f))}</button>`).join("")}</div>
+         <p class="fine" style="margin:0 0 14px">Tap a file to leave it out${job.pcName ? " · on " + esc(job.pcName) : ""}</p>`}
+    <div id="focusbox">${localStorage.focus ? `<input id="focus" value="${esc(localStorage.focus)}">` : `<button class="linkish" id="addfocus" style="padding:0 0 14px">Something specific you want to understand?</button>`}</div>
     <button class="primary" id="make">Make lessons with Gemini</button>
-    <p class="fine">Gemini opens with everything ready. Send it, tap Copy under its reply, and come back here.</p></div>`;
+    <p class="fine">Gemini opens with everything ready. Send it, tap Copy under its reply, and come back here.</p>
+    <button class="linkish" id="skipjob">Not interested in this code</button></div>`;
+}
+
+// The computer's request, minus files left out, plus what only this phone knows.
+function buildRequest(job, focus) {
+  let req = job.request;
+  for (const f of leaveOut.off) {
+    const at = req.indexOf("\n\nFILE " + f + " ");
+    const at2 = at < 0 ? req.indexOf("\n\nFILE " + f + ",") : at;
+    const end = at2 < 0 ? -1 : req.indexOf("\n</source>", at2);
+    if (end > 0) req = req.slice(0, at2) + req.slice(end + "\n</source>".length);
+  }
+  const extra = [];
+  const kinds = { easy: "Too easy", confusing: "Confusing" };
+  const fresh = myFeedback().filter(x => !req.includes(`"${x.step.slice(0, 90)}"`)).slice(-8);
+  if (fresh.length) extra.push((req.includes("HOW EARLIER LESSONS LANDED") ? "ALSO FROM EARLIER LESSONS\n"
+    : "HOW EARLIER LESSONS LANDED\nI marked these steps while learning. Pitch the new lessons accordingly: skip what was too easy, go slower and more concrete where I was confused.\n")
+    + fresh.map(x => `- ${kinds[x.kind]}: "${x.step.slice(0, 90)}" (in "${x.lesson.slice(0, 60)}")`).join("\n"));
+  if (focus) extra.push("WHAT I WANT TO UNDERSTAND BETTER\n" + focus.slice(0, 300) + "\nMake sure one lesson answers this, using the code below.");
+  if (!extra.length) return req;
+  const at = req.indexOf("\n\nFILE ");
+  return at < 0 ? req + "\n\n" + extra.join("\n\n") : req.slice(0, at) + "\n\n" + extra.join("\n\n") + req.slice(at);
 }
 
 function pendingCard(p) {
+  if (p.fix && !p.fixSent && p.keep) {
+    return `<div class="kicker">Almost there</div><div class="make active">
+      <h2>Good, but it could teach better</h2>
+      <ul class="problems">${p.problems.slice(0, 3).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      <button class="primary" id="fix">Ask Gemini to improve it</button>
+      <button class="linkish" id="keep">Use it as it is</button></div>`;
+  }
   if (p.fix && !p.fixSent) {
     return `<div class="kicker">Almost there</div><div class="make active">
       <h2>Gemini's reply needs a fix</h2>
@@ -235,20 +292,44 @@ function pendingCard(p) {
     <ol><li>Send the request in Gemini.</li><li>Tap <b>Copy</b> under its reply.</li><li>Come back here. I'll pick it up.</li></ol>
     <div class="row"><button class="primary" id="paste">Paste reply</button><button class="ghost" id="regem">Open Gemini</button></div>
     <p class="fine">If Gemini opened empty, paste: the request is on your clipboard.</p>
-    <button class="linkish" id="cancel">Cancel</button></div>`;
+    ${p.keep ? `<button class="linkish" id="keep">Use the first version instead</button>` : `<button class="linkish" id="cancel">Cancel</button>`}</div>`;
 }
 
 function wire(job, pend) {
   const on = (id, f) => { const b = $("#" + id); if (b) b.onclick = f; };
+  document.querySelectorAll(".chip").forEach(b => b.onclick = () => {
+    const f = job.files[+b.dataset.k];
+    leaveOut.off.has(f) ? leaveOut.off.delete(f) : leaveOut.off.add(f);
+    b.classList.toggle("off", leaveOut.off.has(f));
+    $("#make").disabled = leaveOut.off.size === job.files.length;
+  });
+  on("addfocus", () => {
+    $("#focusbox").innerHTML = `<input id="focus" placeholder="e.g. why the interrupt has to be short">`;
+    $("#focus").focus();
+  });
   on("make", () => {
-    setPending({ pc: job.pc, token: job.token, files: job.files, round: 0, at: Date.now() });
-    N.ask(job.request);
+    const focus = ($("#focus")?.value || "").trim();
+    focus ? (localStorage.focus = focus) : localStorage.removeItem("focus");
+    const files = job.files.filter(f => !leaveOut.off.has(f));
+    setPending({ pc: job.pc, token: job.token, files, round: 0, at: Date.now() });
+    N.ask(buildRequest(job, focus));
+    localStorage.removeItem("focus");
     home();
+  });
+  on("skipjob", () => {
+    const d = document.createElement("div"); d.className = "sheet";
+    d.innerHTML = `<div><h2 style="margin-top:0">Skip this code?</h2><p class="mute">It won't come up for lessons again unless it changes. ${job.pcName ? esc(job.pcName) + " hears about it the next time it's reachable." : ""}</p>
+      <button class="primary" id="yes">Skip it</button><button class="ghost" id="no">Keep it</button></div>`;
+    d.onclick = e => { if (e.target === d) d.remove(); };
+    document.body.append(d);
+    $("#no").onclick = () => d.remove();
+    $("#yes").onclick = () => { d.remove(); N.skip(job.pc, job.token); localStorage.used = JSON.stringify(used().concat(job.token).slice(-50)); home(); };
   });
   on("paste", () => tryReply(N.clipboard(), true));
   on("regem", () => { const p = pending(), j = JSON.parse(N.jobs()).find(x => x.token === p.token); N.ask(p.fixSent ? p.fix : j ? j.request : ""); });
   on("fix", () => { const p = pending(); p.fixSent = true; setPending(p); N.ask(p.fix); home(); });
   on("cancel", () => { setPending(null); home(); });
+  on("keep", () => { const p = pending(), r = Lesson.parse(p.keep); keepLessons(p, r.made, r.problems); });
 }
 
 // Back from Gemini: look for its reply on the clipboard.
@@ -271,6 +352,16 @@ function tryReply(text, manual) {
     return;
   }
   const { made, problems } = Lesson.parse(body);
+  if (!made.length && p.keep) {   // the improved reply broke: keep the first one
+    const r = Lesson.parse(p.keep);
+    return keepLessons(p, r.made, r.problems);
+  }
+  const issues = made.length ? Lesson.qualityIssues(made) : [];
+  if (issues.length && !p.keep && !p.round) {   // usable, but worth one try to improve
+    Object.assign(p, { keep: body, round: 1, fix: Lesson.fixRequest(p.token, issues, body), fixSent: false, problems: issues });
+    setPending(p); home();
+    return;
+  }
   if (!made.length) {
     p.round = (p.round || 0) + 1;
     if (p.round > 2) {
@@ -282,6 +373,10 @@ function tryReply(text, manual) {
     setPending(p); home();
     return;
   }
+  keepLessons(p, made, problems);
+}
+
+function keepLessons(p, made, problems) {
   const done = made.map(l => Lesson.finish(l, p.files.join(", ")));
   const r = N.saveLessons(JSON.stringify(done), p.pc, p.token);
   if (r !== "ok") return toast("Couldn't save the lessons: " + r);
@@ -363,6 +458,7 @@ function step() {
     <div class="text">${esc(s.text)}</div>
     ${visual(s.visual)}
     ${s.ask ? `<div class="q">${esc(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${esc(c)}</span></button>`).join("")}</div><div id="fb"></div>` : ""}
+    <div class="rate">${[["easy", "Too easy"], ["confusing", "Confusing"]].map(([k, t]) => `<button data-k="${k}" class="${(p.rated || {})[i] === k ? "on" : ""}" ${(p.rated || {})[i] ? "disabled" : ""}>${t}</button>`).join("")}</div>
   </div>
   <div class="dock"><button class="primary" id="next">${i + 1 === l.steps.length ? "Finish" : "Continue"}</button></div>`;
   $("#x").onclick = home;
@@ -373,6 +469,14 @@ function step() {
     paint();
   }
   $("#next").disabled = !st.solved;
+  document.querySelectorAll(".rate button").forEach(b => b.onclick = () => {
+    const kind = b.dataset.k, item = { lesson: l.title, step: s.title || s.ask || s.text.slice(0, 100), kind, at: Date.now() };
+    (p.rated ||= {})[i] = kind; save();
+    N.feedback(JSON.stringify(item));
+    localStorage.fbk = JSON.stringify(myFeedback().concat(item).slice(-20));
+    document.querySelectorAll(".rate button").forEach(x => { x.disabled = true; x.classList.toggle("on", x === b); });
+    toast(kind === "easy" ? "Noted. Next lessons will go further." : "Noted. Next lessons will go slower here. Tap Ask for help now.");
+  });
 
   function pick(j) {
     if (st.solved || st.picked.includes(j)) return;
@@ -415,7 +519,8 @@ function visual(v) {
 
 function finish() {
   const { l } = view, p = P(l.id);
-  p.done = true; p.step = 0; save();
+  p.done = true; p.step = 0;
+  schedule(l); save();
   view = { name: "end" };
   const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
   app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
@@ -423,6 +528,75 @@ function finish() {
     ${l.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${l.takeaways.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
   </div><div class="dock"><button class="primary" id="h">Back to lessons</button></div>`;
   $("#h").onclick = home;
+}
+
+/* ------------------------------------------------------------ reviews */
+// Questions come back after 1, 3, 7, 16 and 35 days; a miss starts them over.
+const DAYS = [1, 3, 7, 16, 35], DAY = 864e5;
+const myFeedback = () => { try { return JSON.parse(localStorage.fbk || "[]"); } catch (e) { return []; } };
+function schedule(l) {
+  const r = progress._r ||= {}, a = P(l.id).answers;
+  l.steps.forEach((s, i) => {
+    const k = l.id + ":" + i;
+    if (!s.ask || r[k]) return;
+    const box = a[i] === "first" ? 1 : 0;
+    r[k] = { box, due: Date.now() + DAYS[box] * DAY };
+  });
+}
+function dueReviews() {
+  let changed = false;
+  for (const l of lessons) if (P(l.id).done && !Object.keys(progress._r || {}).some(k => k.startsWith(l.id + ":"))) { schedule(l); changed = true; }
+  if (changed) save();
+  const r = progress._r || {}, now = Date.now(), out = [];
+  for (const [k, v] of Object.entries(r)) {
+    if (!v.due || v.due > now) continue;
+    const [id, i] = k.split(":"), l = lessons.find(x => x.id === id), s = l && l.steps[+i];
+    if (s && s.ask) out.push({ k, l, s, due: v.due });
+  }
+  return out.sort((a, b) => a.due - b.due);
+}
+
+function review(queue) {
+  let n = 0, right = 0;
+  view = { name: "review" };
+  show();
+  function show() {
+    if (n === queue.length) return end();
+    const { k, l, s } = queue[n];
+    let done = false;
+    const bar = queue.map((_, j) => `<span class="${j < n ? "done" : j === n ? "cur" : ""}"></span>`).join("");
+    app.innerHTML = `<div class="screen step">
+      <div class="top"><button class="x" id="x" aria-label="Close">✕</button><div class="bar">${bar}</div></div>
+      <div class="from">From “${esc(l.title)}”</div>
+      ${s.title ? `<h2>${esc(s.title)}</h2>` : ""}
+      <div class="q" style="margin-top:12px">${esc(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${esc(c)}</span></button>`).join("")}</div><div id="fb"></div>
+      <button class="linkish" id="ctx">Show the step this came from</button><div id="ctxbox"></div>
+    </div>
+    <div class="dock"><button class="primary" id="next" disabled>${n + 1 === queue.length ? "Finish" : "Next"}</button></div>`;
+    $("#x").onclick = home;
+    $("#ctx").onclick = () => { $("#ctx").remove(); $("#ctxbox").innerHTML = `<div class="text" style="font-size:16px;margin-top:12px">${esc(s.text)}</div>${visual(s.visual)}`; };
+    $("#next").onclick = () => { n++; show(); scrollTo(0, 0); };
+    document.querySelectorAll(".choice").forEach(b => b.onclick = () => {
+      if (done) return;
+      done = true;
+      const j = +b.dataset.j, ok = j === s.answer, r = progress._r[k];
+      if (ok) right++;
+      r.box = ok ? r.box + 1 : 0;
+      r.due = r.box < DAYS.length ? Date.now() + DAYS[r.box] * DAY : 0;   // 0: learned for good
+      save();
+      document.querySelectorAll(".choice").forEach((c, x) => { c.disabled = true; c.classList.toggle("right", x === s.answer); c.classList.toggle("wrong", x === j && !ok); });
+      $("#fb").innerHTML = `<div class="fb ${ok ? "ok" : "no"}"><b>${ok ? "Still got it." : "This one comes back tomorrow."}</b><p>${esc(s.reveal)}</p></div>`;
+      $("#fb").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      $("#next").disabled = false;
+    });
+  }
+  function end() {
+    view = { name: "end" };
+    app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Reviewed</div><h1>${right} of ${queue.length} still there</h1>
+      <p class="mute">${right === queue.length ? "Each comes back later, at longer gaps." : "The ones you missed come back tomorrow; the rest, later."}</p></div>
+      <div class="dock"><button class="primary" id="h">Back to lessons</button></div>`;
+    $("#h").onclick = home;
+  }
 }
 
 /* ------------------------------------------------------------ ask gemini */

@@ -174,6 +174,71 @@ final class Link {
         }
     }
 
+    // ---------------------------------------------------------------- things to tell the computers
+    /** pcId -> {"feedback": [...], "skips": [token, ...]}, sent with the next sync. */
+    private JSONObject outbox() {
+        try { return new JSONObject(prefs.getString("outbox", "{}")); }
+        catch (JSONException e) { return new JSONObject(); }
+    }
+
+    private JSONObject outboxFor(JSONObject all, String pcId) throws JSONException {
+        JSONObject o = all.optJSONObject(pcId);
+        if (o == null) { o = new JSONObject(); all.put(pcId, o); }
+        if (o.optJSONArray("feedback") == null) o.put("feedback", new JSONArray());
+        if (o.optJSONArray("skips") == null) o.put("skips", new JSONArray());
+        return o;
+    }
+
+    /** "Too easy" or "Confusing" on a step: every computer hears it, so its next requests are pitched better. */
+    void addFeedback(JSONObject item) {
+        synchronized (LOCK) {
+            try {
+                JSONObject all = outbox();
+                JSONArray pcs = computers();
+                for (int i = 0; i < pcs.length(); i++) {
+                    JSONArray f = outboxFor(all, pcs.getJSONObject(i).optString("id")).getJSONArray("feedback");
+                    f.put(item);
+                    while (f.length() > 30) f.remove(0);
+                }
+                prefs.edit().putString("outbox", all.toString()).apply();
+            } catch (JSONException ignored) { }
+        }
+    }
+
+    /** Don't make lessons from this code: it goes away here now and on the computer at the next sync. */
+    void skip(String pcId, String token) {
+        synchronized (LOCK) {
+            try {
+                JSONObject all = outbox();
+                outboxFor(all, pcId).getJSONArray("skips").put(token);
+                JSONObject jobs = jobs();
+                JSONObject j = jobs.optJSONObject(pcId);
+                if (j != null && token.equals(j.optString("token"))) jobs.remove(pcId);
+                prefs.edit().putString("outbox", all.toString()).putString("jobs", jobs.toString()).apply();
+            } catch (JSONException ignored) { }
+        }
+    }
+
+    private void flushOutbox(JSONObject pc) {
+        JSONObject all = outbox();
+        JSONObject o = all.optJSONObject(pc.optString("id"));
+        if (o == null) return;
+        try {
+            JSONArray f = o.optJSONArray("feedback");
+            if (f != null && f.length() > 0) {
+                http("POST", base(pc) + "/feedback", pc.optString("token"), new JSONObject().put("items", f).toString(), 8000);
+                o.put("feedback", new JSONArray());
+            }
+            JSONArray s = o.optJSONArray("skips");
+            while (s != null && s.length() > 0) {
+                http("POST", base(pc) + "/skip", pc.optString("token"), new JSONObject().put("token", s.getString(0)).toString(), 8000);
+                s.remove(0);
+            }
+        } catch (IOException | JSONException ignored) { }   // the rest goes next time
+        try { all.put(pc.optString("id"), o); } catch (JSONException ignored) { }
+        prefs.edit().putString("outbox", all.toString()).apply();
+    }
+
     private static String base(JSONObject pc) {
         return "http://" + pc.optString("host") + ":" + pc.optInt("port", DEFAULT_PORT);
     }
@@ -292,6 +357,7 @@ final class Link {
                 String body = null;
                 try {
                     uploadLocal(pc);
+                    flushOutbox(pc);
                     body = fetch(pc);
                 } catch (IOException e) {
                     if ("unpaired".equals(e.getMessage())) { error.append(pc.optString("name")).append(" forgot this phone. Connect again."); continue; }
@@ -302,6 +368,7 @@ final class Link {
                             try {
                                 pc.put("host", d.getString("host")).put("port", d.optInt("port", DEFAULT_PORT));
                                 uploadLocal(pc);
+                                flushOutbox(pc);
                                 body = fetch(pc);
                             } catch (IOException | JSONException ignored) { }
                         }
@@ -311,9 +378,13 @@ final class Link {
                 reached++;
                 try {
                     JSONObject r = new JSONObject(body);
-                    pc.put("lastSync", System.currentTimeMillis()).put("name", r.optString("name", pc.optString("name")));
+                    pc.put("lastSync", System.currentTimeMillis()).put("name", r.optString("name", pc.optString("name")))
+                            .put("appVersion", r.optLong("app_version", 0));
                     JSONObject jobs = jobs();
                     JSONObject job = r.optJSONObject("job");
+                    JSONArray skipping = outboxFor(outbox(), pc.optString("id")).getJSONArray("skips");
+                    for (int k = 0; job != null && k < skipping.length(); k++)
+                        if (job.optString("token").equals(skipping.optString(k))) job = null;   // not told yet
                     if (job != null) jobs.put(pc.optString("id"), job); else jobs.remove(pc.optString("id"));
                     prefs.edit().putString("jobs", jobs.toString()).apply();
                     JSONArray ls = r.getJSONArray("lessons");

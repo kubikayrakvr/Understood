@@ -54,6 +54,7 @@ class App:
         self.token = None
         self.waiting_since = 0
         self.fix_rounds = 0
+        self.fallback = None
         self.request_text = ""
         self.cands = []
         self.done_lesson = None
@@ -246,8 +247,9 @@ class App:
         self.cands = [c for c, _, _ in parts]
         self.token = "U" + secrets.token_hex(4).upper()
         self.request_text = lesson.request(self.token, [(c.label, n, src) for c, n, src in parts],
-                                           self.s.d["concepts"])
+                                           self.s.d["concepts"], self.s.d["feedback"])
         self.fix_rounds = 0
+        self.fallback = None
         self._copy(self.request_text)
         webbrowser.open(GEMINI)
         self.waiting_since = time.time()
@@ -256,7 +258,13 @@ class App:
     def waiting(self, fixing=None):
         self.clear()
         self.kicker("Over to Gemini")
-        if fixing:
+        if fixing and self.fallback:
+            self.big("Good, but it could teach better.")
+            self.text("I've copied a short request to improve it. Paste it into the same Gemini chat and send it, "
+                      "then copy the new reply. Or keep these lessons as they are.", INK)
+            for p in fixing[:4]:
+                self.text("·  " + p, MUTE, 9)
+        elif fixing:
             self.big("Almost. Gemini needs to fix a few things.")
             self.text("I've copied a short fix request. Paste it into the same Gemini chat and send it, "
                       "then copy the new reply.", INK)
@@ -272,6 +280,8 @@ class App:
         row = tk.Frame(self.body, bg=PAPER)
         row.pack(anchor="w", pady=(8, 0))
         self.button("Copy the request again", lambda: self._copy(self.request_text), False, row)
+        if fixing and self.fallback:
+            self.button("Use them as they are", lambda: self._keep(*self.fallback), False, row)
         self.button("Cancel", self.home, False, row)
 
     def done(self, made, dropped=0):
@@ -386,6 +396,8 @@ class App:
         except OSError:
             pass
         made, problems = lesson.parse(body)
+        if not made and self.fallback:   # the improved reply broke: keep the first one
+            return self._keep(*self.fallback)
         if not made:
             self.fix_rounds += 1
             if self.fix_rounds > 2:
@@ -393,11 +405,22 @@ class App:
                 messagebox.showinfo("Understood", "Gemini couldn't produce a usable lesson this time:\n\n· "
                                     + "\n· ".join(problems[:5]) + "\n\nTry again, maybe in a new chat.", parent=self.r)
                 return self.home()
-            self.request_text = lesson.fix_request(self.token, problems, body)
-            self._copy(self.request_text)
-            self._last_clip = self.request_text
-            self.show()
-            return self.waiting(fixing=problems)
+            return self._ask_fix(problems, body)
+        issues = lesson.quality_issues(made)
+        if issues and not self.fallback and self.fix_rounds == 0:   # usable, but worth one try to improve
+            self.fallback = (made, problems)
+            return self._ask_fix(issues, body)
+        self._keep(made, problems)
+
+    def _ask_fix(self, problems, body):
+        self.request_text = lesson.fix_request(self.token, problems, body)
+        self._copy(self.request_text)
+        self._last_clip = self.request_text
+        self.show()
+        self.waiting(fixing=problems)
+
+    def _keep(self, made, problems):
+        self.fallback = None
         source = ", ".join(sorted({c.label for c in self.cands}))[:200]
         made = [lesson.finish(l, source) for l in made]
         for l in made:

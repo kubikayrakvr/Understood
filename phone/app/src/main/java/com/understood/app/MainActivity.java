@@ -86,6 +86,14 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript("window." + fn + " && window." + fn + "(" + arg + ")", null));
     }
 
+    @SuppressWarnings("deprecation")
+    private long version() {
+        try {
+            android.content.pm.PackageInfo i = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? i.getLongVersionCode() : i.versionCode;
+        } catch (PackageManager.NameNotFoundException e) { return 0; }
+    }
+
     private void askNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1));
@@ -104,9 +112,9 @@ public class MainActivity extends Activity {
                     JSONObject p = pcs.getJSONObject(i);
                     out.put(new JSONObject().put("id", p.optString("id")).put("name", p.optString("name"))
                             .put("host", p.optString("host")).put("port", p.optInt("port", Link.DEFAULT_PORT))
-                            .put("lastSync", p.optLong("lastSync", 0)));
+                            .put("lastSync", p.optLong("lastSync", 0)).put("appVersion", p.optLong("appVersion", 0)));
                 }
-                return new JSONObject().put("computers", out).put("syncing", syncing).toString();
+                return new JSONObject().put("computers", out).put("syncing", syncing).put("version", version()).toString();
             } catch (JSONException e) { return "{\"computers\":[],\"syncing\":false}"; }
         }
 
@@ -138,6 +146,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void forget(String pcId) { link.forget(pcId); }
+
+        @JavascriptInterface public void feedback(String json) {
+            try { link.addFeedback(new JSONObject(json)); } catch (JSONException ignored) { }
+        }
+
+        @JavascriptInterface public void skip(String pcId, String token) { link.skip(pcId, token); runSync(true); }
+
+        /** A newer app is on the computer: download it in the browser, which then offers to install it. */
+        @JavascriptInterface public void update(String host, int port) {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://" + host + ":" + port + "/app"))); }
+                catch (android.content.ActivityNotFoundException ignored) { }
+            });
+        }
 
         /** Text on the clipboard, or "" (Android only allows this while the app is in front). */
         @JavascriptInterface public String clipboard() {

@@ -30,6 +30,18 @@ the request copied: paste it, send, and click the copy button under the reply. Y
 lessons up on the same Wi-Fi.
 
 If a reply doesn't pass the checks, Understood writes a short fix request for Gemini; one more paste.
+If it passes but teaches thinly (too few steps, a question that gives its answer away), you're offered
+one round to improve it, or you can keep it as it is.
+
+**Shaping what you get (phone).** On the new-code card, tap a file to leave it out, or add one line about
+what you want to understand. **Not interested in this code** skips it until it changes again. While learning,
+**Too easy** / **Confusing** under a step tells future requests how to pitch the next lessons.
+
+**Reviews.** Questions from finished lessons come back after 1, 3, 7, 16 and 35 days (a miss starts over).
+When some are due, a **Review** card shows up at the top: up to 5 questions, about a minute.
+
+**Updates.** When the computer has a newer phone app (after `build_apk.bat`), the phone shows a banner;
+tap it, and the browser downloads the new version for you to install.
 
 ## Where things live
 
@@ -44,6 +56,6 @@ If a reply doesn't pass the checks, Understood writes a short fix request for Ge
 - Tests: `python -m unittest tests.test_understood` (with Node.js installed, this also checks that the phone's
   copy of the reply checker, `phone/app/src/main/assets/lesson.js`, agrees with `understood/lesson.py`)
 - Phone app: `phone/` (plain Java and a WebView, no libraries). `build_apk.bat` builds it and puts it at
-  `understood/Understood.apk`, which the desktop serves to phones at `http://<computer>:47820/app`.
+  `understood/Understood.apk` (with its version in `Understood.json`), which the desktop serves to phones at `http://<computer>:47820/app`.
 - To try the lesson player in a desktop browser, open `phone/app/src/main/assets/player.html`
   (a stand-in for the phone's code lets it run without a phone).

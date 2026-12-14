@@ -151,6 +151,7 @@ REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTE
 
 def py_summary(l):
     return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "notes": l["notes"],
+            "quality": l["quality"],
             "steps": [{"title": s["title"], "text": s["text"], "visual": s.get("visual"), "ask": s.get("ask"),
                        "choices": sorted(s["choices"]) if "choices" in s else None,
                        "right": s["choices"][s["answer"]] if "choices" in s else None,
@@ -202,6 +203,7 @@ class PhoneParityTests(unittest.TestCase):
             made, probs = lesson.parse(b)
             self.assertEqual(got["problems"], probs, b[:60])
             self.assertEqual(got["made"], [py_summary(l) for l in made], b[:60])
+            self.assertEqual(got["fix"], lesson.quality_issues(made), b[:60])
         for e, got in zip(exprs, js["exprs"]):
             try:
                 want = lesson.arithmetic(e)
@@ -214,6 +216,24 @@ class PhoneParityTests(unittest.TestCase):
         for (clip, tok), (body, looks) in zip(extracts, js["extracts"]):
             self.assertEqual(body, lesson.extract(clip, tok))
             self.assertEqual(looks, lesson.looks_like_reply(clip))
+
+
+class QualityTests(unittest.TestCase):
+    def test_long_right_answer_and_giveaway_are_flagged(self):
+        long_right = text_lesson(n=7).replace("RIGHT: The flag", "RIGHT: The flag, because the device sets it only after the data is latched", 2)
+        (l,), _ = lesson.parse(long_right)
+        self.assertEqual(sum("much longer" in q for q in l["quality"]), 2)
+        self.assertTrue(lesson.quality_issues([l]))          # two weak spots: worth a fix
+
+    def test_one_small_issue_is_not_worth_a_round_trip(self):
+        one = text_lesson(n=7).replace("RIGHT: The flag", "RIGHT: The flag, because the device sets it only after the data is latched", 1)
+        (l,), _ = lesson.parse(one)
+        self.assertEqual(len(l["quality"]), 1)
+        self.assertEqual(lesson.quality_issues([l]), [])
+
+    def test_short_lesson_is_worth_a_fix(self):
+        (l,), _ = lesson.parse(text_lesson(n=5))
+        self.assertTrue(lesson.quality_issues([l])[0].startswith("Only 5 steps"))
 
 
 class ChangeTests(unittest.TestCase):
@@ -337,6 +357,26 @@ class PhoneLinkTests(unittest.TestCase):
         # Sending again (phone retried after a dropped connection) doesn't duplicate.
         self.http("POST", "/made", token=tok, body={"token": job["token"], "lessons": [made]})
         self.assertEqual(sum(l["id"] == made["id"] for l in self.state.lessons()), 1)
+        self.state.d["folders"] = []
+
+    def test_feedback_shapes_requests_and_skip_drops_code(self):
+        ws = Path(self.tmp.name, "ws2")
+        ws.mkdir(exist_ok=True)
+        (ws / "isr.c").write_text("\n".join(f"void isr_{i}(void) {{ flag = 1; }}" for i in range(10)))
+        self.state.d["folders"] = [str(ws)]
+        tok = self.http("POST", "/pair", body={"device": "Feedback Phone"})[1]["token"]
+        items = [{"lesson": "Interrupts", "step": "Why keep the handler short?", "kind": "confusing"},
+                 {"lesson": "x", "step": "y", "kind": "rude"}]
+        self.assertEqual(self.http("POST", "/feedback", body={"items": items})[0], 401)
+        self.assertEqual(self.http("POST", "/feedback", token=tok, body={"items": items})[1]["saved"], 1)
+        _, r = self.http("GET", "/lessons", token=tok)
+        self.assertIn('Confusing: "Why keep the handler short?"', r["job"]["request"])
+        self.assertIsInstance(r["app_version"], int)
+
+        self.assertFalse(self.http("POST", "/skip", token=tok, body={"token": "UNOPE"})[1]["ok"])
+        self.assertTrue(self.http("POST", "/skip", token=tok, body={"token": r["job"]["token"]})[1]["ok"])
+        self.assertIsNone(self.http("GET", "/lessons", token=tok)[1]["job"])
+        self.assertIn(str(ws / "isr.c"), self.state.d["taught"])
         self.state.d["folders"] = []
 
     def test_serves_phone_app(self):

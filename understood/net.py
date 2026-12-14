@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import secrets
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,20 @@ from . import jobs
 PORT = 47820
 DISCOVERY_PORT = 47821
 APK = Path(__file__).resolve().parent / "Understood.apk"
+APK_INFO = APK.with_suffix(".json")   # Gradle's output-metadata.json, copied by build_apk.bat
+
+
+class _Server(ThreadingHTTPServer):
+    # On Windows, address reuse lets a second copy bind the same port and both answer, each saving its own
+    # idea of the paired phones over the other's. One copy only.
+    allow_reuse_address = sys.platform != "win32"
+
+
+def app_version() -> int:
+    try:
+        return int(json.loads(APK_INFO.read_text(encoding="utf-8"))["elements"][0]["versionCode"])
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return 0
 
 
 def lan_address() -> str:
@@ -45,7 +60,7 @@ class PhoneLink:
         self.on_show = lambda: None
 
     def start(self):
-        self.httpd = ThreadingHTTPServer(("0.0.0.0", self.port), self._handler())
+        self.httpd = _Server(("0.0.0.0", self.port), self._handler())
         self.httpd.daemon_threads = True
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         threading.Thread(target=self._discovery, daemon=True).start()
@@ -122,7 +137,8 @@ class PhoneLink:
                         job = jobs.current(link.state)
                     except Exception:   # a folder that can't be read must not stop lessons reaching the phone
                         job = None
-                    return self._send(200, {**link._hello(), "lessons": lessons, "job": job})
+                    return self._send(200, {**link._hello(), "lessons": lessons, "job": job,
+                                            "app_version": app_version() if APK.is_file() else 0})
                 self._send(404, {"error": "unknown"})
 
             def do_POST(self):
@@ -141,6 +157,12 @@ class PhoneLink:
                     if saved:
                         link.on_made(saved)
                     return self._send(200, {"saved": saved})
+                if self.path in ("/skip", "/feedback"):
+                    if not self._device():
+                        return self._send(401, {"error": "not paired"})
+                    if self.path == "/skip":
+                        return self._send(200, {"ok": jobs.skip(link.state, body.get("token", ""))})
+                    return self._send(200, {"saved": jobs.add_feedback(link.state, body.get("items"))})
                 if self.path == "/pair":
                     name = str(body.get("device") or "Phone")[:40]
                     if not link.ask_to_pair(name):

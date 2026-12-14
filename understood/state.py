@@ -36,6 +36,7 @@ class State:
         d.setdefault("taught", {})      # absolute path -> {"hash", "source"}
         d.setdefault("devices", {})     # token -> {"name", "last_sync"}
         d.setdefault("concepts", [])    # titles already taught, newest last
+        d.setdefault("feedback", [])    # {"lesson", "step", "kind"} from the phone, newest last
         self.save()
 
     def save(self):

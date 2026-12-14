@@ -227,10 +227,46 @@
     const lost = steps.length < 4 || steps.length < 0.75 * stepsIn.length;
     if (lost) problems.push(`Only ${steps.length} of ${stepsIn.length} steps were usable.`);
     if (lost || asked < 3 || !S(title, 90)) return [null, problems];
+    const quality = qualityOf(steps);
     const takeaways = (o.takeaways || []).filter(t => S(t, 200)).map(t => t.trim()).slice(0, 5);
-    const lesson = { title: title.trim(), summary: S(o.summary, 240) ? o.summary.trim() : "", steps, takeaways, notes: notes.concat(problems) };
+    const lesson = { title: title.trim(), summary: S(o.summary, 240) ? o.summary.trim() : "", steps, takeaways, notes: notes.concat(problems), quality };
     if (balanced) balance(lesson);
     return [lesson, problems];
+  }
+
+  const STOP = new Set(`this that with from have what when where which while there their they them then than into
+only also because about would could should does make makes made just more most some each every other these those
+your yours very much many such been being were will after before same like used using`.split(/\s+/));
+  const words = s => new Set((s.toLowerCase().match(/[a-z0-9]+/g) || []).filter(w => w.length >= 4 && !STOP.has(w)));
+
+  // Signs of a weak lesson that a fix would improve. Soft: the lesson still works without fixing them.
+  function qualityOf(steps) {
+    const out = [];
+    if (steps.length < 6) out.push(`Only ${steps.length} steps: build the idea up over 7-10 steps instead of stating it.`);
+    steps.forEach((s, idx) => {
+      if (!s.choices) return;
+      const n = idx + 1, right = s.choices[s.answer], wrong = s.choices.filter((_, i) => i !== s.answer);
+      const longest = Math.max(...wrong.map(w => w.length));
+      if (right.length >= 1.6 * longest && right.length - longest >= 20)
+        out.push(`Step ${n}: the right choice is much longer and more detailed than the wrong one, which gives it away. Make them alike.`);
+      const text = words(s.text), rw = words(right);
+      if (rw.size >= 2) {
+        const share = [...rw].filter(w => text.has(w)).length / rw.size;
+        const other = Math.max(0, ...wrong.map(w => { const ww = words(w); return [...ww].filter(x => text.has(x)).length / Math.max(1, ww.size); }));
+        if (share >= 0.6 && share - other >= 0.4) out.push(`Step ${n}: the TEXT already states the answer. Let me predict it instead.`);
+      }
+    });
+    return out;
+  }
+
+  // Worth one fix round? Only when a lesson is too short or has two or more weak spots.
+  function qualityIssues(made) {
+    const issues = [];
+    for (const l of made) {
+      const q = l.quality || [];
+      if (q.some(x => x.startsWith("Only ")) || q.length >= 2) issues.push(...q.map(x => made.length > 1 ? `"${l.title}": ${x}` : x));
+    }
+    return issues;
   }
 
   function balance(lesson) {
@@ -279,10 +315,11 @@
     lesson.id = Array.from({ length: 12 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
     lesson.created = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     lesson.source = source;
+    delete lesson.quality;
     return lesson;
   }
 
-  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish };
+  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Lesson = api;
 })(typeof window !== "undefined" ? window : globalThis);
