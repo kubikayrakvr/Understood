@@ -7,7 +7,10 @@ const lessons = input.bodies.map(b => {
 });
 const exprs = input.exprs.map(e => { try { return L.arithmetic(e); } catch (x) { return null; } });
 const extracts = input.extracts.map(([clip, tok]) => [L.extract(clip, tok), L.looksLikeReply(clip)]);
-process.stdout.write(JSON.stringify({ lessons, exprs, extracts }));
+const first = input.bodies.map(b => L.parse(b).made).find(m => m.length)[0];
+const followup = ["deeper", "again"].map(k => L.followupRequest("UFOLLOW1", first, k, { struggled: [1], note: "the timing part", covered: ["Polling"] }));
+const prompt = { LEARNER: L.LEARNER, METHOD: L.METHOD, FORMAT: L.FORMAT };
+process.stdout.write(JSON.stringify({ lessons, exprs, extracts, prompt, followup }));
 function summary(l) {
   return { title: l.title, summary: l.summary, takeaways: l.takeaways, notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,

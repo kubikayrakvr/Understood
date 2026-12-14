@@ -213,6 +213,15 @@ class PhoneParityTests(unittest.TestCase):
                 self.assertEqual(got, want, e)
             else:
                 self.assertAlmostEqual(got, want, msg=e)
+        # The phone writes its own follow-up requests with the same teaching instructions.
+        self.assertEqual(js["prompt"], {"LEARNER": lesson.LEARNER, "METHOD": lesson.METHOD, "FORMAT": lesson.FORMAT})
+        for req in js["followup"]:
+            self.assertIsNone(lesson.extract(req, "UFOLLOW1"))      # never mistaken for Gemini's reply
+            self.assertFalse(lesson.looks_like_reply(req))
+            self.assertIn("(I struggled here)", req)
+            self.assertIn("IN PARTICULAR\nthe timing part", req)
+        self.assertIn("next idea", js["followup"][0])
+        self.assertIn("different angle", js["followup"][1])
         for (clip, tok), (body, looks) in zip(extracts, js["extracts"]):
             self.assertEqual(body, lesson.extract(clip, tok))
             self.assertEqual(looks, lesson.looks_like_reply(clip))
