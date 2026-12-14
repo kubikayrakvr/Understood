@@ -1,0 +1,81 @@
+U843799E7
+
+```
+LESSON: Syncing a fast brain with a slow, irregular stream
+SUMMARY: You will see how readiness flags, polling loops, and framing rules keep a fast processor aligned with slow hardware.
+
+STEP: What happens if you grab a coffee cup every second?
+TEXT: Suppose a barista puts a fresh cup on the counter every 8 seconds. You walk up and grab a cup every 1 second without looking. Most of the time the spot is empty or half-filled.
+ASK: Out of 8 grabs in 8 seconds, how many fresh cups do you get?
+RIGHT: 1 fresh cup
+WRONG: 8 fresh cups
+HINT: Compare how fast you grab with how often a fresh cup actually arrives.
+REVEAL: 1 fresh cup is right because only one new cup appears every 8 seconds. Grabbing 8 times is tempting because you took 8 actions, but extra grabs on an empty spot do not create coffee. Checking a ready signal before grabbing is called polling.
+CALC: 8 / 8
+
+STEP: Why not just wait 8 seconds every time instead?
+TEXT: Suppose you decide to sleep for 8 seconds between every grab. That works when the barista is steady. Tomorrow the barista takes 2 seconds on one order and 15 seconds on the next.
+FLOW: Sensor arrives -> Flag set -> CPU checks flag -> CPU reads byte
+CAPTION: A status flag tells the CPU when new data is ready
+ASK: What goes wrong with a fixed 8-second sleep on a 15-second order?
+RIGHT: You read stale or missing data after waking
+WRONG: The barista is forced to speed up to 8 seconds
+HINT: The stream is irregular, so your fixed timer is out of sync with the arrival.
+REVEAL: Reading stale or missing data happens because your timer wakes up before the 15-second cup is ready. Thinking the stream adapts to your timer is tempting, yet hardware runs on its own clock. A bit that flips when new data arrives is a status flag, or readiness bit.
+
+STEP: How much work is wasted while waiting?
+TEXT: Suppose each check of the ready flag takes 2 microseconds. A new character arrives every 1,000 microseconds. The processor keeps checking in a tight loop until the flag is set.
+BARS: Loop checks = 500; Useful reads = 1
+CAPTION: Tight polling checks the status many times per character
+ASK: About how many flag checks happen before one character arrives?
+RIGHT: Around 500 checks
+WRONG: Around 2 checks
+HINT: Divide the arrival time by the time taken by one check.
+REVEAL: Around 500 checks is right because 1,000 divided by 2 equals 500. Around 2 checks is tempting because 2 is the check duration, not the count of checks per arrival. Busy-waiting is that tight loop that burns CPU cycles while waiting for an event.
+CALC: 1000 / 2
+
+STEP: What if a byte arrives shifted by one bit?
+TEXT: Suppose a sender shifts each 8-bit number left by one spot before placing it on the line. The receiver reads the raw pattern and needs the original value back. Shifting right by one bit drops the extra low bit and moves bits back.
+CODE:
+MOV AL, [PORT]
+SHR AL, 1
+CAPTION: Shifting right by one bit undoes a one-bit left shift
+ASK: If the line holds the shifted value for 12, what value do you get after shifting right by 1?
+RIGHT: 6
+WRONG: 24
+HINT: Shifting right by 1 bit divides an unsigned integer by 2.
+REVEAL: 6 is right because shifting right by one bit halves 12. 24 is tempting because shifting left multiplies by 2, which goes the other way. Fixing bit alignment or wiring mismatches is framing or bit-alignment correction.
+CALC: 12 / 2
+
+STEP: Why does a stream need a stop marker?
+TEXT: Suppose a cashier rings up items one by one and only totals the basket when you hand over a special token. Without that token, the cashier never knows whether more items are coming. With it, one batch ends and the next batch starts fresh.
+ASK: What happens if the stop token never arrives in a stream?
+RIGHT: The receiver keeps collecting and never flushes a batch
+WRONG: The receiver automatically invents a stop token after 10 items
+HINT: Nothing in the rule above sets a fixed item count before stopping.
+REVEAL: Keeping collecting without flushing is right because the rule only triggers on the special stop token. Assuming an automatic limit is tempting, yet no count was specified. A special value that ends a message is a delimiter or framing sentinel.
+
+STEP: Where does this show up in your code?
+TEXT: In your assembly file, RX_BEKLE loops on a ready bit before reading the data port, and TX_BEKLE loops on another ready bit before writing. A shift instruction adjusts the incoming byte, and a specific character triggers printing counts and resetting them.
+ASK: Why check the ready bit before every single read and write?
+RIGHT: Each byte has its own timing and hardware buffer state
+WRONG: Setting the ready bit once at startup permanently unlocks the port
+HINT: Hardware buffers handle one byte at a time as transfers happen.
+REVEAL: Each byte needing its own check is right because hardware buffers fill and drain per transfer. Thinking one startup check lasts forever is tempting, because initialization happens once at the start. Polling loops plus protocol delimiters turn raw port bytes into structured records.
+
+STEP: How does this apply to robotics and ML?
+TEXT: Consider a robot arm reading joint encoders over a serial bus while running a control loop. A delayed sensor packet or shifted bit field can corrupt state estimates if unchecked. Checking fresh status and validating packet boundaries keeps control safe.
+ASK: What is the main risk of trusting an unverified sensor read in a control loop?
+RIGHT: Acting on stale or misaligned numbers as if they are fresh
+WRONG: The serial bus loses its physical cable connection
+HINT: Focus on how bad numbers affect control decisions, not physical cables.
+REVEAL: Acting on stale or misaligned numbers is right because control math uses whatever values enter the loop. Blaming cable loss is tempting because hardware faults feel physical, yet bad timing or alignment corrupts data even on intact wires. The same synchronization and framing discipline governs sensor streams and token pipelines.
+
+TAKEAWAY: Check readiness per transfer instead of guessing fixed arrival times.
+TAKEAWAY: Watch for bit shifts and wiring mismatches when reading raw hardware ports.
+TAKEAWAY: Use clear delimiters and resets so streams stay bounded across batches.
+TAKEAWAY: Treat stale or misaligned data as a real hazard in control and inference loops.
+
+```
+
+END-U843799E7

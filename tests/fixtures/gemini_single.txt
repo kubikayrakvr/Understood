@@ -1,0 +1,59 @@
+UTEST1234
+LESSON: Bit shift misalignment and lost bits in data streams
+SUMMARY: You will see how shifting bits across positions changes values and why alignment matters.
+STEP: Why does sliding digits right change a number?
+TEXT: Suppose you write a 4-digit number on sticky notes in a row. Someone slides every note one slot to the right and drops the rightmost note off the table. A new blank note appears on the left.
+ASK: If the notes showed 1, 0, 1, 1 from left to right, what shows after sliding right by one slot?
+RIGHT: Blank, 1, 0, 1
+WRONG: 1, 0, 1, Blank
+WRONG: 0, 1, 1, Blank
+HINT: Look at which note falls off the right edge and what fills the empty left spot.
+REVEAL: Sliding right pushes the rightmost 1 off the edge and puts a blank on the left. Keeping 1, 0, 1, Blank is tempting because it feels like the pattern just shrank at the end without moving.
+STEP: How does that shift change a binary value?
+TEXT: In a 4-bit binary number, the four slots from left to right stand for 8, 4, 2, and 1. A blank slot counts as 0.
+BARS: Slot8 = 1; Slot4 = 0; Slot2 = 1; Slot1 = 1
+CAPTION: Original 4-bit pattern before shifting right
+ASK: After shifting right by one slot with 0 on the left, what is the new total value?
+RIGHT: 5
+WRONG: 11
+WRONG: 22
+HINT: Add up 4, 2, and 1 only where a 1 lands after the shift.
+REVEAL: The shifted bits are 0, 1, 0, 1, so the active weights are 4 + 1 = 5. Keeping 11 forgets that the rightmost 1 was lost, and 22 doubles instead of halving.
+CALC: 0*8 + 1*4 + 0*2 + 1*1
+STEP: What happens when a whole byte shifts right?
+TEXT: In serial communication or bus wiring, each bit sits in a specific lane or time slot. If a receiver reads one bit late or applies an extra shift, every bit lands in the wrong place.
+FLOW: Sender bits -> Misaligned shift -> Shifted bit pattern -> Wrong byte read
+CAPTION: Bit alignment error along a data path
+ASK: Why is a one-bit shift a problem for text characters even if no bits are lost?
+RIGHT: The bit pattern maps to a completely different character code
+WRONG: The character becomes lowercase instead of uppercase
+WRONG: The receiver stops reading any more bytes
+HINT: A text character is just a number agreed on by both sides.
+REVEAL: Changing bit positions changes the numeric code, so the lookup table picks another symbol. Assuming it only flips case is tempting because case differs by one bit in ASCII, but shifting moves every bit, not just one.
+STEP: Why would someone write a shift in the code?
+CODE:
+IN  AL, DX
+SHR AL, 1
+CMP AL, BITIS
+JE  YAZDIR
+CAPTION: Reading a byte and shifting it right by one bit
+TEXT: The comment next to the shift says it fixes a simulation model bug. When two sides disagree on bit framing or wiring, a programmer may shift bits to line them back up.
+ASK: What is the risk of using a fixed shift to patch a framing mismatch?
+RIGHT: If the real hardware aligns properly, the patch breaks valid data
+WRONG: The processor will run out of stack memory immediately
+WRONG: The serial port clock speed will drop to zero
+HINT: Think about what happens if the bug is fixed on one side later.
+REVEAL: A hardcoded shift assumes the offset is permanent and always in one direction. Stack overflow and baud rate changes are unrelated to shifting a byte in a register.
+STEP: How does this show up in robotics and LLM systems?
+TEXT: A robot sensor packet with misordered fields or a tokenizer with an off-by-one token boundary has the exact same problem. The downstream model reads valid numbers from the wrong slots.
+ASK: What is the core engineering lesson across all these cases?
+RIGHT: Meaning depends on exact alignment between producer and consumer
+WRONG: More training data always fixes misaligned input fields
+WRONG: Hardware always corrects shifted bit positions automatically
+HINT: Both sides must agree on where each piece of data begins and ends.
+REVEAL: When layout and interpretation drift apart, downstream logic misreads clean values. Extra data or automatic hardware fixes cannot be assumed when boundaries are wrong.
+TAKEAWAY: Misaligned data shifts meaning even when the bits themselves are intact.
+TAKEAWAY: Shifting right drops low-order bits and inserts zeros at the top.
+TAKEAWAY: Patches that assume a fixed offset can break when alignment changes.
+TAKEAWAY: Always verify boundary and layout agreement between sender and receiver.
+END-UTEST1234

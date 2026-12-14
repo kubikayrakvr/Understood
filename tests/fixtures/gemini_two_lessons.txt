@@ -1,0 +1,90 @@
+```
+UTEST5678
+LESSON: Writing a temp file before replacing a live file
+SUMMARY: You will see how atomic replacement prevents half-written files after a sudden crash.
+STEP: Why not overwrite the save file directly?
+TEXT: Imagine saving a long game progress file while the bus hits a pothole and power dies. If you overwrite the file in place, half the old data is gone and half the new data is cut off. The file ends up broken.
+ASK: What is the main risk of editing a saved file directly in place?
+RIGHT: A crash mid-write can leave a half-written, corrupted file
+WRONG: The old file stays untouched until you restart the app
+HINT: Think about what happens if writing stops halfway through the bytes.
+REVEAL: Overwriting in place mutates the file while bytes are still moving, so a power loss leaves partial data. Keeping the old file until a full replacement happens avoids half-written state. That swap is called atomic replacement.
+STEP: How does a temporary file protect you?
+TEXT: Instead of writing straight to save.json, you write the full new text to save.tmp first. Only after save.tmp is finished do you swap save.tmp over save.json.
+FLOW: Write save.tmp -> Finish write -> Swap over save.json
+CAPTION: New data is complete before the old file is replaced
+ASK: If power cuts out while writing save.tmp, what happens to save.json?
+RIGHT: save.json still holds the last complete saved version
+WRONG: save.json gets truncated to zero bytes right away
+HINT: Which file is being written when the power cuts out?
+REVEAL: Partial bytes land in save.tmp, not save.json, so your previous good file survives intact. Swapping a finished temp file over the target name is atomic on most filesystems.
+STEP: What if swapping can fail or leave leftover files?
+TEXT: Suppose your program crashes right after writing save.tmp but before the swap finishes. Next time you start up, save.tmp is sitting on disk next to save.json.
+ASK: What should your code assume about a leftover save.tmp on startup?
+RIGHT: It might be incomplete, so treat it with care or rebuild from valid state
+WRONG: It is guaranteed to be newer and valid because it exists
+HINT: A temp file only means writing started, not that it finished.
+REVEAL: A crash can happen before or during a swap, so an extra temp file is not proof of a finished write. Real systems pair safe writes with recovery rules when reading state back.
+STEP: Where this lives in your state code
+TEXT: In state.py, save writes JSON to a temporary file with suffix .tmp and then calls tmp.replace(self.file). If reading the main JSON file fails with an error, init falls back to an empty dictionary instead of crashing.
+CODE:
+tmp = self.file.with_suffix(".tmp")
+tmp.write_text(json.dumps(self.d), encoding="utf-8")
+tmp.replace(self.file)
+CAPTION: Write to .tmp first, then replace the target file
+STEP: Using this in robotics and ML
+TEXT: Suppose a robot logs odometry or a training script checkpoints weights every ten minutes. If the machine reboots mid-checkpoint, a half-written weight file can break a resume script.
+ASK: Why does atomic checkpoint replacement matter during long training runs?
+RIGHT: You keep a valid last checkpoint if a write is interrupted
+WRONG: Training runs twice as fast because checkpoints skip disk writes
+HINT: Think about recovering after a machine reboot at hour six.
+REVEAL: Writing a temp checkpoint and replacing the active link or file keeps a valid fallback when power or disk space fails. It trades a tiny bit of extra filesystem work for crash safety.
+TAKEAWAY: Never destroy good state before the replacement is completely written.
+TAKEAWAY: Atomic replacement turns a mid-write crash into a clean rollback to the last good copy.
+TAKEAWAY: Always design startup code for the case where a write was interrupted.
+LESSON: Using content hashes to skip unchanged work
+SUMMARY: You will see how comparing content fingerprints avoids repeating expensive work on untouched files.
+STEP: How do you spot changes in a pile of notes?
+TEXT: You have 500 handwritten index cards and want to find which ones changed since yesterday. Reading every word of every card every morning takes forever.
+ASK: What is a faster way to spot cards that might have changed?
+RIGHT: Compare a short summary or fingerprint against yesterday's record
+WRONG: Delete all 500 cards and rewrite them from memory
+HINT: You only need a quick check to skip cards that look identical.
+REVEAL: A compact fingerprint lets you skip unchanged items quickly without re-doing full work. In software, a hash digest acts like that fingerprint for file contents.
+STEP: Checking the numbers on skipped files
+TEXT: Suppose you scan 200 source files, and 180 of them have the exact same content hash as last time. Only 20 files have a new hash.
+BARS: Unchanged = 180; Changed = 20
+CAPTION: Count of files by hash match against prior state
+ASK: How many files need a line-by-line diff if you skip matching hashes?
+RIGHT: 20
+WRONG: 180
+CALC: 200 - 180
+HINT: Subtract the files that match their saved hash from the total.
+REVEAL: 20 files have a different hash, so only those 20 need diffing. Skipping the 180 matching files saves wasted work, while changed files still get inspected.
+STEP: When two different files share a small check
+TEXT: Suppose instead of a strong cryptographic hash, you only check file size in bytes. Two different edits could easily end up the exact same byte length.
+ASK: What happens if you rely only on file size to detect changes?
+RIGHT: Some real edits get missed because the byte count stayed the same
+WRONG: Unchanged files get flagged as edited every single minute
+HINT: Think about changing one digit from 4 to 5 in a config file.
+REVEAL: Equal byte length does not mean equal content, so a size-only check can miss real edits. Strong content hashes make accidental collisions astronomically rare in practice.
+STEP: Where this lives in your change detector
+TEXT: In changes.py, candidates compares prev.get("hash") against f.digest and skips files that already match. Only files with a new digest go on to diffing and lesson selection.
+CODE:
+prev = taught.get(path)
+if prev and prev.get("hash") == f.digest:
+    continue
+CAPTION: Skip files whose digest matches the previously taught state
+STEP: Applying content fingerprints in ML and robotics
+TEXT: Suppose an ML pipeline preprocesses sensor logs or image datasets before training. Re-running preprocessing on unchanged batches wastes GPU or CPU time and can overwrite cached outputs.
+ASK: How does content hashing help a dataset preprocessing pipeline?
+RIGHT: It reuses cached outputs when input data bytes have not changed
+WRONG: It removes the need to validate data formats on new files
+HINT: Think about what stays the same across repeated experiments.
+REVEAL: Hashing inputs lets a pipeline reuse cached results for unchanged data and recompute only when inputs change. You still need to decide what counts as an input, such as raw data plus preprocessing settings.
+TAKEAWAY: Content digests let you skip work on unchanged inputs quickly.
+TAKEAWAY: Fast change detection separates "probably unchanged" from "worth inspecting."
+TAKEAWAY: Always check what inputs affect the result before trusting a cache key.
+END-UTEST5678
+
+```

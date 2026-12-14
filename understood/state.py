@@ -1,0 +1,62 @@
+"""Everything Understood remembers on this computer, in one JSON file plus a lessons folder."""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import secrets
+import sys
+import threading
+from pathlib import Path
+
+
+def data_dir() -> Path:
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Understood"
+    return Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "understood"
+
+
+class State:
+    def __init__(self, base: Path | None = None):
+        self.base = Path(base or data_dir())
+        self.lessons_dir = self.base / "lessons"
+        self.lessons_dir.mkdir(parents=True, exist_ok=True)
+        self.jobs_dir = self.base / "jobs"      # requests prepared for the phone to take to Gemini
+        self.jobs_dir.mkdir(exist_ok=True)
+        self.file = self.base / "understood.json"
+        self.lock = threading.RLock()
+        try:
+            self.d = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.d = {}
+        d = self.d
+        d.setdefault("id", secrets.token_hex(6))
+        d.setdefault("name", platform.node() or "My computer")
+        d.setdefault("folders", [])
+        d.setdefault("taught", {})      # absolute path -> {"hash", "source"}
+        d.setdefault("devices", {})     # token -> {"name", "last_sync"}
+        d.setdefault("concepts", [])    # titles already taught, newest last
+        self.save()
+
+    def save(self):
+        with self.lock:
+            tmp = self.file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.d, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(self.file)
+
+    # ---- lessons ---------------------------------------------------------
+    def lessons(self):
+        out = []
+        for p in sorted(self.lessons_dir.glob("*.json")):
+            try:
+                out.append(json.loads(p.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return sorted(out, key=lambda l: l.get("created", ""))
+
+    def add_lesson(self, lesson: dict):
+        with self.lock:
+            (self.lessons_dir / f"{lesson['id']}.json").write_text(
+                json.dumps(lesson, ensure_ascii=False), encoding="utf-8")
+            self.d["concepts"] = (self.d["concepts"] + [lesson["title"]])[-40:]
+            self.save()

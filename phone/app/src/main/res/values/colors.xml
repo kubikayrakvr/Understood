@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#FAF8F2</color>
+    <color name="teal">#16645A</color>
+    <color name="side">#182C30</color>
+    <bool name="light">true</bool>
+</resources>

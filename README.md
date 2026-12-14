@@ -1,0 +1,49 @@
+# Understood
+
+Short lessons on your phone about the ideas behind the code you (or your coding agent) wrote:
+one small question per screen, made for a bus ride with music on.
+
+Your computer notices which code changed. Gemini (the free website, no API key) writes the lesson.
+Your phone picks it up over Wi-Fi.
+
+## Set up once
+
+1. Run `Understood.pyw` (double-click it; it needs Python 3.10 or newer).
+2. Pick the folders your projects live in.
+3. Click **Phone** and follow the three steps: open the address it shows in Chrome on your phone,
+   install the app, tap **Connect**, then click **Allow** on the computer.
+   If Windows asks whether Python can use private networks, allow it.
+4. Optional: in **Folders**, tick "Start quietly when I log in" so your phone can always pick up lessons.
+
+Do this on each computer you code on (Windows or Linux). One phone can connect to several computers.
+
+## Each time
+
+**On your phone (anywhere, e.g. on the bus).** When your computer has new code, the phone picks up a
+ready-made request the next time it's on the same Wi-Fi (and tells you once). Tap **Make lessons with Gemini**:
+the Gemini app opens with everything filled in. Send it, tap **Copy** under the reply, and come back.
+The lessons are ready right away; they go back to your computer the next time you're home.
+
+**On your computer.** Click **Make lessons**. Everything you changed since last time goes into one request
+(up to the 6 most recent files), and Gemini picks 1-3 ideas worth learning. Gemini opens in your browser with
+the request copied: paste it, send, and click the copy button under the reply. Your phone picks the
+lessons up on the same Wi-Fi.
+
+If a reply doesn't pass the checks, Understood writes a short fix request for Gemini; one more paste.
+
+## Where things live
+
+- Lessons and settings: `%LOCALAPPDATA%\Understood` on Windows, `~/.local/share/understood` on Linux.
+  Lessons from the earlier version are converted automatically the first time it runs.
+- Gemini's last reply is kept in `last_reply.txt` there, in case a lesson fails and you want to see why.
+- Code is only read, never changed. Lines that look like passwords, keys, emails or ID numbers
+  are removed before anything is sent to Gemini.
+
+## For development
+
+- Tests: `python -m unittest tests.test_understood` (with Node.js installed, this also checks that the phone's
+  copy of the reply checker, `phone/app/src/main/assets/lesson.js`, agrees with `understood/lesson.py`)
+- Phone app: `phone/` (plain Java and a WebView, no libraries). `build_apk.bat` builds it and puts it at
+  `understood/Understood.apk`, which the desktop serves to phones at `http://<computer>:47820/app`.
+- To try the lesson player in a desktop browser, open `phone/app/src/main/assets/player.html`
+  (a stand-in for the phone's code lets it run without a phone).

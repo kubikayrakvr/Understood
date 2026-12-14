@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<style>
+:root {
+  --paper: #FAF8F2; --card: #FFFFFF; --ink: #1E2729; --mute: #5A6764; --faint: #8C9996;
+  --teal: #16645A; --teal-ink: #FFFFFF; --tint: #E4EFEA; --line: #E2E6E1;
+  --ok: #1D6A4D; --ok-bg: #E3F2E9; --no: #9A4314; --no-bg: #FBEDE2;
+  --serif: Georgia, "Noto Serif", serif; --sans: system-ui, Roboto, sans-serif; --mono: "Roboto Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #141A1B; --card: #1D2526; --ink: #E9EEEC; --mute: #A7B4B0; --faint: #74827E;
+    --teal: #63C3AA; --teal-ink: #0D2420; --tint: #1F3532; --line: #2A3436;
+    --ok: #7FD3AE; --ok-bg: #18332A; --no: #F0A97A; --no-bg: #3A2618; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 var(--sans); }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.screen { min-height: 100vh; padding: 20px 22px 120px; max-width: 560px; margin: 0 auto; }
+.brand { font: bold 22px var(--serif); letter-spacing: -.3px; }
+.brand i { color: var(--teal); font-style: normal; }
+.status { font-size: 13px; color: var(--mute); margin-top: 2px; }
+.status b { color: var(--teal); font-weight: 600; }
+.kicker { font: 600 12px var(--sans); letter-spacing: 1.2px; text-transform: uppercase; color: var(--teal); margin: 28px 0 8px; }
+h1 { font: 400 30px/1.18 var(--serif); letter-spacing: -.4px; margin: 0 0 10px; }
+h2 { font: 400 24px/1.25 var(--serif); margin: 6px 0 12px; }
+p { margin: 0 0 14px; }
+.mute { color: var(--mute); }
+.small { font-size: 14px; }
+.next { background: var(--card); border-radius: 18px; padding: 22px 20px; box-shadow: 0 1px 3px #0001, 0 6px 24px #0000000a; }
+.next .meta { font-size: 14px; color: var(--mute); margin: 4px 0 18px; }
+.primary { display: block; width: 100%; background: var(--teal); color: var(--teal-ink); font-weight: 600; font-size: 17px; padding: 15px; border-radius: 12px; text-align: center; }
+.primary:disabled { opacity: .35; }
+.ghost { display: block; width: 100%; padding: 13px; border-radius: 12px; background: var(--tint); color: var(--teal); font-weight: 600; text-align: center; margin-top: 10px; }
+.list .item { display: flex; align-items: center; gap: 14px; padding: 15px 2px; border-bottom: 1px solid var(--line); width: 100%; text-align: left; }
+.list .t { font: 18px/1.3 var(--serif); }
+.list .s { font-size: 13px; color: var(--mute); }
+.ring { flex: none; width: 26px; height: 26px; }
+.empty { text-align: center; padding-top: 18vh; }
+/* making lessons */
+.make { border: 1.5px solid var(--line); border-radius: 18px; padding: 20px; margin-top: 4px; }
+.make.active { border-color: var(--teal); background: var(--tint); }
+.make h2 { margin: 0 0 6px; }
+.make .files { font-size: 14px; color: var(--mute); margin: 0 0 16px; overflow-wrap: anywhere; }
+.make ol { margin: 4px 0 16px; padding-left: 22px; } .make li { margin: 6px 0; }
+.make .row { display: flex; gap: 10px; margin-top: 10px; }
+.make .row > * { flex: 1; margin: 0; }
+.make.active .ghost { background: var(--card); }
+.make .fine { font-size: 13px; color: var(--mute); margin: 12px 0 0; }
+.linkish { font-size: 14px; color: var(--mute); text-decoration: underline; padding: 10px 0 0; display: block; }
+.pill { display: inline-block; font: 600 11px var(--sans); letter-spacing: .6px; text-transform: uppercase; color: var(--teal); background: var(--tint); border-radius: 8px; padding: 2px 7px; margin-left: 6px; vertical-align: 2px; }
+.problems { font-size: 14px; color: var(--no); margin: 0 0 14px; padding-left: 18px; }
+.status { text-align: left; padding: 0; }
+.pcrow { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.pcrow .s { font-size: 13px; color: var(--mute); }
+.pcrow button { font-size: 14px; font-weight: 600; color: var(--no); padding: 8px 4px; }
+.empty h1 { margin-top: 16px; }
+
+/* lesson */
+.top { position: sticky; top: 0; background: var(--paper); padding: 12px 0 10px; display: flex; align-items: center; gap: 12px; z-index: 2; }
+.top .x { font-size: 22px; width: 36px; height: 36px; margin-left: -6px; color: var(--mute); }
+.bar { flex: 1; display: flex; gap: 4px; }
+.bar span { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+.bar span.done { background: var(--teal); opacity: .55; }
+.bar span.cur { background: var(--teal); }
+.top .ask { font-size: 14px; font-weight: 600; color: var(--teal); padding: 6px 10px; border-radius: 16px; background: var(--tint); }
+.step h2 { margin-top: 18px; }
+.step .text { font-size: 18px; }
+.visual { margin: 18px 0; background: var(--card); border-radius: 14px; padding: 16px; }
+.visual .cap { font: italic 14px var(--serif); color: var(--mute); margin-top: 10px; }
+.bars .row { display: grid; grid-template-columns: minmax(70px, 34%) 1fr auto; gap: 10px; align-items: center; margin: 9px 0; font-size: 15px; }
+.bars .track { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; }
+.bars .track i { display: block; height: 100%; background: var(--teal); border-radius: 6px; transform-origin: left; animation: grow .6s ease both; }
+.bars .v { font: 14px var(--mono); color: var(--teal); min-width: 3ch; text-align: right; }
+@keyframes grow { from { transform: scaleX(0); } }
+.flow { display: flex; flex-direction: column; align-items: stretch; }
+.flow .n { background: var(--paper); border-radius: 10px; padding: 10px 12px; text-align: center; font-size: 15px; }
+.flow .n:last-child { background: var(--tint); color: var(--teal); font-weight: 600; }
+.flow .a { text-align: center; color: var(--teal); line-height: 1.3; font-size: 16px; }
+.code pre { margin: 0; font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.q { font-weight: 600; font-size: 18px; margin: 24px 0 12px; }
+.choice { display: flex; gap: 14px; align-items: flex-start; width: 100%; text-align: left; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 9px 0; font-size: 16.5px; transition: border-color .15s, background .15s; }
+.choice .k { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--faint); display: grid; place-items: center; font: 13px var(--serif); color: var(--mute); margin-top: 1px; }
+.choice.right { border-color: var(--ok); background: var(--ok-bg); }
+.choice.right .k { background: var(--ok); border-color: var(--ok); color: var(--card); }
+.choice.wrong { border-color: var(--no); background: var(--no-bg); opacity: .85; }
+.choice.wrong .k { background: var(--no); border-color: var(--no); color: var(--card); }
+.choice:disabled { cursor: default; }
+#fb { scroll-margin-bottom: 110px; }
+.fb { border-radius: 14px; padding: 14px 16px; margin: 14px 0; animation: rise .25s ease; }
+.fb b { display: block; margin-bottom: 4px; }
+.fb.ok { background: var(--ok-bg); color: var(--ok); }
+.fb.ok p, .fb.no p { color: var(--ink); margin: 0; }
+.fb.no { background: var(--no-bg); color: var(--no); }
+.fb .more { margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--no); text-decoration: underline; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 22px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--paper) 28%); }
+.dock .primary { max-width: 516px; margin: 0 auto; }
+.takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
+.score { font: 400 48px var(--serif); color: var(--teal); }
+
+/* sheet */
+.sheet { position: fixed; inset: 0; background: #0006; display: flex; align-items: flex-end; z-index: 9; animation: fade .2s; }
+.sheet > div { background: var(--paper); width: 100%; border-radius: 20px 20px 0 0; padding: 22px 22px calc(22px + env(safe-area-inset-bottom)); animation: up .25s ease; }
+.sheet textarea, .sheet input { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; font: 16px var(--sans); background: var(--card); color: var(--ink); }
+.sheet textarea { height: 90px; resize: none; }
+@keyframes up { from { transform: translateY(40px); } } @keyframes fade { from { opacity: 0; } }
+.pc { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 16px; background: var(--card); border-radius: 14px; margin: 8px 0; text-align: left; font-size: 17px; }
+.pc span { color: var(--teal); font-weight: 600; font-size: 15px; }
+.spin { width: 22px; height: 22px; border: 3px solid var(--tint); border-top-color: var(--teal); border-radius: 50%; animation: s 1s linear infinite; display: inline-block; vertical-align: middle; margin-right: 10px; }
+@keyframes s { to { transform: rotate(360deg); } }
+.toast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 10; animation: rise .2s; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="lesson.js"></script>
+<script>
+"use strict";
+// Native bridge; a stub lets the page run in a desktop browser for testing.
+const N = window.Android || {
+  lessons: () => JSON.stringify(window.DEMO || []), progress: () => localStorage.p || "{}",
+  saveProgress: s => localStorage.p = s, status: () => JSON.stringify({ computers: [], syncing: false }),
+  sync: () => setTimeout(() => window.onSynced(JSON.stringify({ added: [], error: "Not on a phone" })), 300),
+  discover: () => setTimeout(() => window.onDiscovered("[]"), 800), pair: () => {}, pairAddress: () => {},
+  ask: t => console.log(t), jobs: () => JSON.stringify(window.DEMO_JOBS || []),
+  saveLessons: (j) => { window.DEMO = (window.DEMO || []).concat(JSON.parse(j).map(l => ({ ...l, local: true }))); window.DEMO_JOBS = []; return "ok"; },
+  clipboard: () => window.DEMO_CLIP || "", copy: t => { window.DEMO_CLIP = t; }, forget: () => {}, quietSync: () => {},
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const app = $("#app");
+let lessons = [], progress = {}, view = { name: "home" };
+
+function load() {
+  lessons = JSON.parse(N.lessons()).sort((a, b) => (b.created || "").localeCompare(a.created || ""));
+  progress = JSON.parse(N.progress() || "{}");
+}
+function save() { N.saveProgress(JSON.stringify(progress)); }
+function P(id) { return progress[id] ||= { step: 0, answers: {}, done: false }; }
+function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2400); }
+function minutes(l) { return Math.max(3, Math.round(l.steps.length * 0.8)); }
+function ago(t) { if (!t) return "never"; const s = (Date.now() - t) / 1000; return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; }
+
+// Back button (Android) — returns "true" when handled.
+window.back = () => {
+  if ($(".sheet")) { $(".sheet").remove(); return true; }
+  if (view.name !== "home") { home(); return true; }
+  return false;
+};
+
+/* ------------------------------------------------------------ home */
+// A lesson request taken to Gemini and not answered yet: {pc, token, files, round, fix, fixSent, problems}
+const pending = () => { try { return JSON.parse(localStorage.pending || "null"); } catch (e) { return null; } };
+const setPending = p => p ? (localStorage.pending = JSON.stringify(p)) : localStorage.removeItem("pending");
+const used = () => { try { return JSON.parse(localStorage.used || "[]"); } catch (e) { return []; } };
+const base = f => String(f).split("/").pop();
+function fileList(files) {
+  const names = files.map(base);
+  return names.length <= 3 ? names.join(", ") : names.slice(0, 3).join(", ") + ` and ${names.length - 3} more`;
+}
+
+function home() {
+  view = { name: "home" }; load();
+  const st = JSON.parse(N.status());
+  const pcs = st.computers;
+  const status = st.syncing ? `<span class="spin" style="width:12px;height:12px;border-width:2px"></span>Checking for new lessons…`
+    : pcs.length ? `From <b>${esc([...new Set(pcs.map(c => c.name))].join(", "))}</b> · checked ${ago(Math.max(...pcs.map(c => c.lastSync || 0)))}`
+    : `Not connected to a computer yet`;
+  const job = JSON.parse(N.jobs()).find(j => !used().includes(j.token));
+  const pend = pending();
+  let h = `<div class="screen"><div class="brand">Understood<i>.</i></div><button class="status" id="st">${status}</button>`;
+
+  if (!pcs.length && !lessons.length) {
+    app.innerHTML = h + `<div class="empty"><h1>Learn the ideas in your own code</h1>
+      <p class="mute">Connect to the computer where you code. It notices what you change, and you turn that into short lessons here, with Gemini.</p></div></div>
+      <div class="dock"><button class="primary" id="go">Connect a computer</button></div>`;
+    $("#go").onclick = connect; $("#st").onclick = connect;
+    return;
+  }
+  // Finish what you started before starting something new.
+  const next = lessons.find(l => !P(l.id).done && P(l.id).step > 0) || lessons.find(l => !P(l.id).done) || null;
+  const rest = lessons.filter(l => l !== next);
+  if (pend) h += pendingCard(pend);
+  if (next) {
+    const p = P(next.id), started = p.step > 0;
+    h += `<div class="kicker">${started ? "Continue" : "Next up"}</div><div class="next"><h1>${esc(next.title)}</h1>
+      ${next.summary ? `<p class="mute">${esc(next.summary)}</p>` : ""}
+      <div class="meta">${started ? `Step ${p.step + 1} of ${next.steps.length}` : `${next.steps.length} steps · about ${minutes(next)} min`}${next.source ? " · " + esc(fileList(next.source.split(", "))) : ""}</div>
+      <button class="primary" id="start">${started ? "Continue" : "Start"}</button></div>`;
+  }
+  if (job && !pend) h += jobCard(job);
+  if (!next && !pend && !job) {
+    h += lessons.length
+      ? `<div class="kicker">All caught up</div><p class="mute">You've done every lesson. When you change code, you'll be able to make new ones here.</p>`
+      : `<div class="empty" style="padding-top:12vh"><h1>No lessons yet</h1><p class="mute">When you or your agents change code in your folders, it shows up here and you can turn it into lessons.</p></div>`;
+  }
+  if (rest.length) {
+    h += `<div class="kicker">${next ? "Other lessons" : "Your lessons"}</div><div class="list">` + rest.map(l => {
+      const p = P(l.id), frac = p.done ? 1 : p.step / l.steps.length;
+      const fresh = !p.done && !p.step && !Object.keys(p.answers).length;
+      return `<button class="item" data-id="${l.id}">${ring(frac)}<div><div class="t">${esc(l.title)}${fresh ? `<span class="pill">New</span>` : ""}</div><div class="s">${p.done ? "Done · " + firstTry(l) + " right first time" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `${l.steps.length} steps`}</div></div></button>`;
+    }).join("") + `</div>`;
+  }
+  h += `</div>`;
+  app.innerHTML = h;
+  if (next) $("#start").onclick = () => open(next.id);
+  document.querySelectorAll(".item").forEach(b => b.onclick = () => open(b.dataset.id, true));
+  $("#st").onclick = computers;
+  wire(job, pend);
+}
+
+function jobCard(job) {
+  const n = job.files.length;
+  return `<div class="kicker">New code</div><div class="make">
+    <h2>${n === 1 ? esc(base(job.files[0])) : `${n} changed files`}</h2>
+    <p class="files">${esc(n === 1 ? job.files[0] : fileList(job.files))}${job.pcName ? " · on " + esc(job.pcName) : ""}</p>
+    <button class="primary" id="make">Make lessons with Gemini</button>
+    <p class="fine">Gemini opens with everything ready. Send it, tap Copy under its reply, and come back here.</p></div>`;
+}
+
+function pendingCard(p) {
+  if (p.fix && !p.fixSent) {
+    return `<div class="kicker">Almost there</div><div class="make active">
+      <h2>Gemini's reply needs a fix</h2>
+      <ul class="problems">${p.problems.slice(0, 3).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      <button class="primary" id="fix">Send the fix to Gemini</button>
+      <button class="linkish" id="cancel">Forget it for now</button></div>`;
+  }
+  return `<div class="kicker">Over to Gemini</div><div class="make active">
+    <h2>${p.fixSent ? "Waiting for the corrected reply" : "Waiting for Gemini's reply"}</h2>
+    <ol><li>Send the request in Gemini.</li><li>Tap <b>Copy</b> under its reply.</li><li>Come back here. I'll pick it up.</li></ol>
+    <div class="row"><button class="primary" id="paste">Paste reply</button><button class="ghost" id="regem">Open Gemini</button></div>
+    <p class="fine">If Gemini opened empty, paste: the request is on your clipboard.</p>
+    <button class="linkish" id="cancel">Cancel</button></div>`;
+}
+
+function wire(job, pend) {
+  const on = (id, f) => { const b = $("#" + id); if (b) b.onclick = f; };
+  on("make", () => {
+    setPending({ pc: job.pc, token: job.token, files: job.files, round: 0, at: Date.now() });
+    N.ask(job.request);
+    home();
+  });
+  on("paste", () => tryReply(N.clipboard(), true));
+  on("regem", () => { const p = pending(), j = JSON.parse(N.jobs()).find(x => x.token === p.token); N.ask(p.fixSent ? p.fix : j ? j.request : ""); });
+  on("fix", () => { const p = pending(); p.fixSent = true; setPending(p); N.ask(p.fix); home(); });
+  on("cancel", () => { setPending(null); home(); });
+}
+
+// Back from Gemini: look for its reply on the clipboard.
+let lastClip = "";
+window.focused = () => {
+  if (!pending() || view.name !== "home") return;
+  const text = N.clipboard();
+  if (!text || text === lastClip) return;
+  lastClip = text;
+  tryReply(text, false);
+};
+
+function tryReply(text, manual) {
+  const p = pending();
+  if (!p) return;
+  text = text || "";
+  const body = Lesson.extract(text, p.token) ?? (Lesson.looksLikeReply(text) ? text : null);
+  if (!body) {
+    if (manual) toast(text.includes(p.token) || /WHO I AM|FIX REQUEST/.test(text) ? "That's the request. Send it in Gemini, then copy the reply." : "Copy Gemini's reply first: the Copy button under it.");
+    return;
+  }
+  const { made, problems } = Lesson.parse(body);
+  if (!made.length) {
+    p.round = (p.round || 0) + 1;
+    if (p.round > 2) {
+      setPending(null); home();
+      return message("Gemini couldn't get it right this time", problems.slice(0, 3),
+        "Your code is still waiting. Try again later; it usually works on a fresh go.");
+    }
+    Object.assign(p, { fix: Lesson.fixRequest(p.token, problems, body), fixSent: false, problems });
+    setPending(p); home();
+    return;
+  }
+  const done = made.map(l => Lesson.finish(l, p.files.join(", ")));
+  const r = N.saveLessons(JSON.stringify(done), p.pc, p.token);
+  if (r !== "ok") return toast("Couldn't save the lessons: " + r);
+  localStorage.used = JSON.stringify(used().concat(p.token).slice(-50));
+  setPending(null); home();
+  N.quietSync();   // hands them to the computer right away if it's reachable
+  readySheet(done, problems.some(x => x.startsWith('"')));   // a whole lesson was dropped
+}
+
+function readySheet(done, droppedSome) {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><div class="kicker" style="margin-top:0">Ready</div>
+    <h2 style="margin-top:0">${done.length === 1 ? esc(done[0].title) : `${done.length} new lessons`}</h2>
+    ${done.length > 1 ? `<ul class="takeaways">${done.map(l => `<li>${esc(l.title)}</li>`).join("")}</ul>` : `<p class="mute">${esc(done[0].summary || "")}</p>`}
+    ${droppedSome ? `<p class="fine mute small">Gemini also wrote one that didn't pass the checks, so I left it out.</p>` : ""}
+    <button class="primary" id="go" style="margin-top:12px">Start</button></div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  $("#go").onclick = () => { d.remove(); open(done[0].id); };
+}
+
+function message(title, items, note) {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">${esc(title)}</h2>${items.length ? `<ul class="problems">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    <p class="mute">${esc(note)}</p><button class="primary" id="ok" style="margin-top:8px">OK</button></div>`;
+  document.body.append(d);
+  $("#ok").onclick = () => d.remove();
+}
+
+/* ------------------------------------------------------------ computers */
+function computers() {
+  const pcs = JSON.parse(N.status()).computers;
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">Your computers</h2>
+    ${pcs.map(c => `<div class="pcrow"><div><div>${esc(c.name)}</div><div class="s">checked ${ago(c.lastSync)}${c.host ? " · " + esc(c.host) + (c.port && c.port !== 47820 ? ":" + c.port : "") : ""}</div></div><button data-id="${esc(c.id)}">Forget</button></div>`).join("")}
+    <div class="row" style="display:flex;gap:10px;margin-top:16px"><button class="primary" id="now" style="flex:1">Check now</button><button class="ghost" id="add" style="flex:1;margin:0">Add another</button></div></div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  d.querySelectorAll(".pcrow button").forEach(b => b.onclick = () => {
+    if (b.dataset.sure) { N.forget(b.dataset.id); d.remove(); home(); toast("Forgotten. Its lessons stay on this phone."); }
+    else { b.dataset.sure = "1"; b.textContent = "Tap again to forget"; }
+  });
+  $("#now").onclick = () => { d.remove(); N.sync(); home(); };
+  $("#add").onclick = () => { d.remove(); connect(); };
+}
+
+function ring(f) {
+  const c = 2 * Math.PI * 10;
+  return `<svg class="ring" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10" fill="none" stroke="var(--line)" stroke-width="3"/>
+    <circle cx="13" cy="13" r="10" fill="none" stroke="var(--teal)" stroke-width="3" stroke-dasharray="${c * f} ${c}" transform="rotate(-90 13 13)" stroke-linecap="round"/>
+    ${f >= 1 ? `<path d="M8.5 13.5l3 3 6-6.5" fill="none" stroke="var(--teal)" stroke-width="2.2" stroke-linecap="round"/>` : ""}</svg>`;
+}
+function firstTry(l) { const a = P(l.id).answers; const q = l.steps.filter(s => s.ask).length; return `${Object.values(a).filter(v => v === "first").length} of ${q}`; }
+
+window.onSynced = json => {
+  const r = JSON.parse(json);
+  if (r.added && r.added.length) toast(r.added.length === 1 ? "New lesson: " + r.added[0] : r.added.length + " new lessons");
+  else if (!r.quiet) toast(r.error || "You're up to date");
+  if (view.name === "home" && !$(".sheet")) home();
+};
+
+/* ------------------------------------------------------------ lesson */
+function open(id, restart) {
+  const l = lessons.find(x => x.id === id); if (!l) return home();
+  const p = P(id);
+  if (restart && p.done) { p.step = 0; p.done = false; }
+  view = { name: "lesson", l, i: p.step, state: {} };
+  step();
+}
+
+function step() {
+  const { l } = view, i = view.i, s = l.steps[i], p = P(l.id);
+  p.step = i; save();
+  const st = view.state[i] ||= { tries: 0, solved: !s.ask, revealed: false, picked: [] };
+  const bar = l.steps.map((_, k) => `<span class="${k < i ? "done" : k === i ? "cur" : ""}"></span>`).join("");
+  app.innerHTML = `<div class="screen step">
+    <div class="top"><button class="x" id="x" aria-label="Close">✕</button><div class="bar">${bar}</div><button class="ask" id="ask">Ask</button></div>
+    ${s.title ? `<h2>${esc(s.title)}</h2>` : `<div style="height:14px"></div>`}
+    <div class="text">${esc(s.text)}</div>
+    ${visual(s.visual)}
+    ${s.ask ? `<div class="q">${esc(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${esc(c)}</span></button>`).join("")}</div><div id="fb"></div>` : ""}
+  </div>
+  <div class="dock"><button class="primary" id="next">${i + 1 === l.steps.length ? "Finish" : "Continue"}</button></div>`;
+  $("#x").onclick = home;
+  $("#ask").onclick = () => askSheet(l, s);
+  $("#next").onclick = () => i + 1 === l.steps.length ? finish() : (view.i++, step(), scrollTo(0, 0));
+  if (s.ask) {
+    document.querySelectorAll(".choice").forEach(b => b.onclick = () => pick(+b.dataset.j));
+    paint();
+  }
+  $("#next").disabled = !st.solved;
+
+  function pick(j) {
+    if (st.solved || st.picked.includes(j)) return;
+    st.tries++; st.picked.push(j);
+    if (j === s.answer) {
+      st.solved = true;
+      p.answers[i] ||= st.tries === 1 ? "first" : "later"; save();
+    }
+    paint();
+    $("#fb").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function paint() {
+    document.querySelectorAll(".choice").forEach((b, j) => {
+      b.classList.toggle("right", st.solved && j === s.answer);
+      b.classList.toggle("wrong", st.picked.includes(j) && j !== s.answer);
+      b.disabled = st.solved || st.picked.includes(j);
+    });
+    const fb = $("#fb");
+    if (st.solved) {
+      fb.innerHTML = `<div class="fb ok"><b>${st.revealed ? "Here's why" : st.tries === 1 ? "Right." : "That's it."}</b><p>${esc(s.reveal)}</p></div>`;
+      $("#next").disabled = false;
+    } else if (st.tries) {
+      fb.innerHTML = `<div class="fb no"><b>Not quite.</b><p>${esc(s.hint)}</p><button class="more" id="show">Show me the answer</button></div>`;
+      $("#show").onclick = () => { st.solved = true; st.revealed = true; p.answers[i] ||= "shown"; save(); paint(); };
+    }
+  }
+}
+
+function visual(v) {
+  if (!v) return "";
+  const cap = v.caption ? `<div class="cap">${esc(v.caption)}</div>` : "";
+  if (v.type === "bars") {
+    const max = Math.max(...v.values, 1e-9);
+    return `<div class="visual bars">${v.labels.map((t, k) => `<div class="row"><span>${esc(t)}</span><span class="track"><i style="width:${100 * v.values[k] / max}%"></i></span><span class="v">${+v.values[k].toPrecision(4)}${esc(v.unit || "")}</span></div>`).join("")}${cap}</div>`;
+  }
+  if (v.type === "flow") return `<div class="visual"><div class="flow">${v.items.map(t => `<div class="n">${esc(t)}</div>`).join(`<div class="a">↓</div>`)}</div>${cap}</div>`;
+  if (v.type === "code") return `<div class="visual code"><pre>${esc(v.code)}</pre>${cap}</div>`;
+  return "";
+}
+
+function finish() {
+  const { l } = view, p = P(l.id);
+  p.done = true; p.step = 0; save();
+  view = { name: "end" };
+  const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
+  app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
+    <div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>
+    ${l.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${l.takeaways.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+  </div><div class="dock"><button class="primary" id="h">Back to lessons</button></div>`;
+  $("#h").onclick = home;
+}
+
+/* ------------------------------------------------------------ ask gemini */
+function askSheet(l, s) {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">What's unclear?</h2>
+    <p class="mute small">Gemini gets this step as context, so you only need to say what you didn't get.</p>
+    <textarea id="qq" placeholder="Optional, e.g. why does checking more often still miss it?"></textarea>
+    <button class="primary" id="send" style="margin-top:12px">Ask Gemini</button></div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  $("#send").onclick = () => {
+    const q = $("#qq").value.trim() || "Can you explain this step another way, starting one step earlier?";
+    const ctx = [`I'm working through a short lesson called "${l.title}". I'm on this step:`, s.title, s.text,
+      s.ask ? "Question: " + s.ask + "\nOptions: " + s.choices.join(" / ") : ""].filter(Boolean).join("\n\n");
+    N.ask(`${ctx}\n\nMy question: ${q}\n\nExplain in plain language with one small concrete example. If it's about the quiz question, give me a hint rather than the answer unless I ask for it.`);
+    d.remove();
+  };
+}
+
+/* ------------------------------------------------------------ connect */
+function connect() {
+  view = { name: "connect" };
+  app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:30px">Connect</div><h1>Find your computer</h1>
+    <p class="mute">Make sure Understood is open on your computer and both are on the same Wi-Fi.</p>
+    <div id="found"><p><span class="spin"></span>Looking…</p></div>
+    <button class="ghost" id="manual">Enter its address instead</button></div>
+    <div class="dock"><button class="primary" id="again">Search again</button></div>`;
+  $("#again").onclick = connect;
+  $("#manual").onclick = () => {
+    const d = document.createElement("div"); d.className = "sheet";
+    d.innerHTML = `<div><h2 style="margin-top:0">Computer's address</h2><p class="mute small">Shown on your computer under “Phone”, like 192.168.0.14</p>
+      <input id="ip" inputmode="decimal" placeholder="192.168.0.14"><button class="primary" id="go" style="margin-top:12px">Connect</button></div>`;
+    d.onclick = e => { if (e.target === d) d.remove(); };
+    document.body.append(d);
+    $("#go").onclick = () => { const v = $("#ip").value.trim().replace(/^https?:\/\//, "").split("/")[0]; if (v) { d.remove(); waitAllow(); N.pairAddress(v); } };
+  };
+  N.discover();
+}
+window.onDiscovered = json => {
+  if (view.name !== "connect") return;
+  const list = JSON.parse(json);
+  $("#found").innerHTML = list.length ? list.map(c => `<button class="pc" data-id="${esc(c.id)}">${esc(c.name)}<span>${c.paired ? "Connected" : "Connect"}</span></button>`).join("")
+    : `<p class="mute">No computer found. Is Understood running on it, and on the same Wi-Fi? Some networks (like university Wi-Fi) block this; try entering the address.</p>`;
+  document.querySelectorAll(".pc").forEach(b => b.onclick = () => { waitAllow(); N.pair(b.dataset.id); });
+};
+function waitAllow() {
+  $("#found").innerHTML = `<p><span class="spin"></span>Click <b>Allow</b> on your computer…</p>`;
+}
+window.onPaired = json => {
+  const r = JSON.parse(json);
+  if (r.ok) { toast("Connected to " + r.name); home(); N.sync(); }
+  else if (view.name === "connect") $("#found").innerHTML = `<p class="mute">${esc(r.error || "Couldn't connect.")}</p>`;
+};
+
+// Coming back to the app: refresh, and quietly pick up anything new (on the bus the computer isn't there; that's fine).
+window.resumed = () => { if (view.name === "home") { home(); if (JSON.parse(N.status()).computers.length) N.quietSync(); } };
+home();
+if (JSON.parse(N.status()).computers.length) N.quietSync();
+</script>
+</body>
+</html>

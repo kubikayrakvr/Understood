@@ -1,0 +1,357 @@
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from understood import changes, lesson, scan
+from understood.net import PhoneLink
+from understood.state import State
+
+USER_LIBRARY = Path(os.getenv("LOCALAPPDATA", "")) / "Understood" / "library.json"
+
+
+def step(**kw):
+    s = {"title": "Q", "text": "A small situation.", "ask": "Which?", "choices": ["Alpha", "Beta"],
+         "answer": 0, "hint": "Look again.", "reveal": "Because."}
+    s.update(kw)
+    return s
+
+
+def reply(steps, **kw):
+    return json.dumps({"title": "Waiting for events", "summary": "s", "steps": steps,
+                       "takeaways": ["one", "two"], **kw})
+
+
+class LessonTests(unittest.TestCase):
+    def test_good_lesson(self):
+        steps = [step(ask=f"Q{i}?") for i in range(6)] + [{"title": "Look", "text": "Just read this."}]
+        (l,), problems = lesson.parse(reply(steps))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(l["steps"]), 7)
+        self.assertNotIn("ask", l["steps"][-1])
+        for s in l["steps"][:6]:
+            self.assertEqual(s["choices"][s["answer"]], "Alpha")
+
+    def test_markers_and_gemini_copy_damage(self):
+        body = reply([step(ask=f"Q{i}?") for i in range(5)]).replace('"s"', '"a\\_b"') + ","
+        clip = f"UABC123\n```json\n{body}\n```\nEND-UABC123"
+        raw = lesson.extract(clip, "UABC123")
+        (l,), _ = lesson.parse(raw)
+        self.assertEqual(l["summary"], "a_b")
+        self.assertIsNone(lesson.extract("just my request text", "UABC123"))
+
+    def test_calc_corrects_key(self):
+        steps = [step(ask=f"Q{i}?") for i in range(4)] + [
+            step(ask="Fee?", choices=["76", "75"], answer=1, calc="380//5")]
+        (l,), _ = lesson.parse(reply(steps))
+        s = l["steps"][-1]
+        self.assertEqual(s["choices"][s["answer"]], "76")
+        self.assertTrue(any("corrected" in n for n in l["notes"]))
+
+    def test_calc_reads_numbers_inside_words(self):
+        # From a real Gemini reply: the choices carry units and words around the number.
+        steps = [step(ask=f"Q{i}?") for i in range(4)] + [
+            step(ask="Cups?", choices=["1 fresh cup", "8 fresh cups"], answer=0, calc="8 / 8"),
+            step(ask="Checks?", choices=["Around 500 checks", "Around 2 checks"], answer=0, calc="1000 / 2")]
+        (l,), problems = lesson.parse(reply(steps))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(l["steps"]), 6)
+
+    def test_broken_steps_ask_for_fix(self):
+        steps = [step(ask=f"Q{i}?") for i in range(3)] + [step(choices=["Same", "same"]), step(answer=4)]
+        made, problems = lesson.parse(reply(steps))
+        self.assertEqual(made, [])                       # 3/5 usable is too few: ask Gemini to fix
+        self.assertTrue(any("Step 4" in p for p in problems))
+        self.assertIn("UX1", lesson.fix_request("UX1", problems))
+
+    def test_bad_visual_dropped_not_fatal(self):
+        steps = [step(ask=f"Q{i}?", visual={"type": "bars", "labels": ["a"], "values": [1, 2]}) for i in range(4)]
+        (l,), _ = lesson.parse(reply(steps))
+        self.assertNotIn("visual", l["steps"][0])
+
+    def test_request_is_conceptual(self):
+        r = lesson.request("UTOK", [("lab/main.asm", "new file", "L1  MOV AL, 1")], ["Polling"])
+        self.assertTrue(r.startswith("Put UTOK"))
+        self.assertIn("FILE lab/main.asm", r)
+        self.assertIn("guided discovery", r)
+        self.assertIn("Polling", r)
+
+    @unittest.skipUnless(USER_LIBRARY.is_file(), "no earlier library on this machine")
+    def test_old_lessons_convert(self):
+        books = json.loads(USER_LIBRARY.read_text(encoding="utf8"))["books"]
+        converted = [lesson.from_old_deck(b) for b in books if b.get("deck")]
+        self.assertTrue(converted and all(c and len(c["steps"]) >= 3 for c in converted))
+
+
+def text_lesson(title="Waiting for events", n=5, extra=""):
+    steps = "".join(
+        f"STEP: Question {i}?\nTEXT: The CPU checks a \"ready\" flag, then it's done.\n"
+        f"ASK: Which one, {i}?\nRIGHT: The flag\nWRONG: The clock\nHINT: Look.\nREVEAL: Because \"ready\" means data.\n"
+        for i in range(n))
+    return f"LESSON: {title}\nSUMMARY: s\n{steps}{extra}TAKEAWAY: one\nTAKEAWAY: two\n"
+
+
+class TextFormatTests(unittest.TestCase):
+    def test_quotes_and_apostrophes_are_harmless(self):
+        made, probs = lesson.parse(text_lesson())
+        self.assertEqual(probs, [])
+        s = made[0]["steps"][0]
+        self.assertIn('"ready"', s["text"])
+        self.assertEqual(s["choices"][s["answer"]], "The flag")
+
+    def test_copy_button_markdown(self):
+        md = "```\nUTOK\n" + text_lesson().replace("STEP:", "**STEP:**").replace("RIGHT:", "- RIGHT:") \
+            .replace("The flag", "The \\_ready\\_ flag") + "END-UTOK\n```"
+        made, probs = lesson.parse(lesson.extract(md, "UTOK"))
+        s = made[0]["steps"][0]
+        self.assertEqual(s["choices"][s["answer"]], "The _ready_ flag")
+        self.assertEqual(len(made[0]["steps"]), 5)
+
+    def test_several_lessons_and_one_broken(self):
+        broken = "LESSON: Broken one\nSTEP: Only\nTEXT: one step\n"
+        made, probs = lesson.parse(text_lesson("First") + text_lesson("Second") + broken)
+        self.assertEqual([l["title"] for l in made], ["First", "Second"])
+        self.assertTrue(probs and probs[0].startswith('"Broken one"'))
+
+    def test_visuals_wrapped_lines_and_code(self):
+        extra = ("STEP: Picture\nTEXT: Look at this\nand this wrapped line.\nBARS: Left = 25%; Straight = 65%; Right = 10%\n"
+                 "CAPTION: Choices\nSTEP: Code\nCODE:\nIN  AL, DX\nSHR AL, 1\nCAPTION: the shift\n"
+                 "TEXT: Here.\nSTEP: Flow\nTEXT: f\nFLOW: Sensor -> Flag -> CPU\n")
+        made, _ = lesson.parse(text_lesson(extra=extra))
+        steps = {s["title"]: s for s in made[0]["steps"]}
+        self.assertEqual(steps["Picture"]["text"], "Look at this and this wrapped line.")
+        self.assertEqual(steps["Picture"]["visual"]["values"], [25, 65, 10])
+        self.assertEqual(steps["Picture"]["visual"]["unit"], "%")
+        self.assertEqual(steps["Code"]["visual"]["code"], "IN  AL, DX\nSHR AL, 1")
+        self.assertEqual(steps["Code"]["text"], "Here.")
+        self.assertEqual(steps["Flow"]["visual"]["items"], ["Sensor", "Flag", "CPU"])
+
+    def test_reply_without_markers_but_not_our_request(self):
+        self.assertTrue(lesson.looks_like_reply(text_lesson()))
+        req = lesson.request("UTOK", [("a/b.py", "new file", "L1  x = 1")], [])
+        self.assertFalse(lesson.looks_like_reply(req))
+        self.assertIsNone(lesson.extract(req, "UTOK"))
+
+    def test_nothing_found(self):
+        made, probs = lesson.parse("Sure! Here is an explanation of polling...")
+        self.assertEqual(made, [])
+        self.assertIn("LESSON:", probs[0])
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTEST5678", "gemini_calc_words.txt": "U843799E7"}
+
+
+def py_summary(l):
+    return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "notes": l["notes"],
+            "steps": [{"title": s["title"], "text": s["text"], "visual": s.get("visual"), "ask": s.get("ask"),
+                       "choices": sorted(s["choices"]) if "choices" in s else None,
+                       "right": s["choices"][s["answer"]] if "choices" in s else None,
+                       "hint": s.get("hint"), "reveal": s.get("reveal")} for s in l["steps"]]}
+
+
+class RealReplyTests(unittest.TestCase):
+    """Replies Gemini actually wrote, copied with its copy button."""
+
+    def test_all_parse_cleanly(self):
+        counts = {}
+        for name, tok in REAL_REPLIES.items():
+            made, probs = lesson.parse(lesson.extract((FIXTURES / name).read_bytes().decode("utf8"), tok))
+            self.assertEqual(probs, [], name)
+            counts[name] = len(made)
+        self.assertEqual(counts["gemini_two_lessons.txt"], 2)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js isn't installed")
+class PhoneParityTests(unittest.TestCase):
+    """The phone checks Gemini's replies with a JavaScript copy of lesson.py; both must agree."""
+
+    def test_phone_and_computer_agree(self):
+        raw = [(FIXTURES / n).read_bytes().decode("utf8") for n in REAL_REPLIES]   # line endings untouched
+        bodies = [lesson.extract(r, tok) for r, tok in zip(raw, REAL_REPLIES.values())]
+        bodies += [r.replace("\r\r\n", "\r") for r in raw]   # old-Mac line ends, markers included
+        bodies += [text_lesson(), text_lesson("First") + text_lesson("Second") + "LESSON: Broken\nSTEP: x\nTEXT: y\n",
+                   text_lesson(extra="STEP: Picture\nTEXT: Look\nwrapped.\nBARS: A = 25%; B = 1,000; C = 2.5\nCAPTION: c\n"
+                                     "STEP: Code\nCODE:\nIN  AL, DX\n\nSHR AL, 1\nCAPTION: s\nTEXT: Here.\n"
+                                     "STEP: F\nTEXT: f\nFLOW: A -> B → C\n"),
+                   "```\n" + text_lesson().replace("STEP:", "**STEP:**").replace("RIGHT:", "- RIGHT:")
+                   .replace("The flag", "The \\_ready\\_ flag") + "```",
+                   text_lesson(extra="STEP: N\nTEXT: t\nASK: How many?\nRIGHT: about 76 ms\nWRONG: 75 ms\nREVEAL: r\nCALC: 380//5\n"),
+                   text_lesson(extra="STEP: Bad\nTEXT: t\nASK: How many?\nRIGHT: 3\nWRONG: 4\nREVEAL: r\nCALC: 2+2+2\n"),
+                   text_lesson(n=2), "Sure! Here's an explanation.", reply([step(ask=f"Q{i}?") for i in range(5)]),
+                   text_lesson().replace("RIGHT: The flag\n", "", 1)]
+        exprs = ["3*(8-2)", "-2**2", "2**-1", "7//2", "-7//2", "-7 % 3", "1/0", "2**100", "import os", "(1+2", "1e3/4",
+                 "380 // 5", "2 ×3", "8 ÷ 4", "--3", ".5*4"]
+        req = lesson.request("UTOK", [("a/b.py", "new file", "L1  x = 1")], [])
+        extracts = [[req, "UTOK"], ["noise\n**UTOK**\nLESSON: x\n`END-UTOK`\n", "UTOK"],
+                    [lesson.fix_request("UTOK", ["p"], text_lesson()), "UTOK"], [text_lesson(), "UTOK"],
+                    [text_lesson().replace("\n", "\r"), "UTOK"], ["X\r\nUTOK\r\n" + text_lesson() + "END-UTOK\r\n", "UTOK"]]
+        out = subprocess.run(["node", str(Path(__file__).parent / "js_parity.js")],
+                             input=json.dumps({"bodies": bodies, "exprs": exprs, "extracts": extracts}),
+                             capture_output=True, text=True, encoding="utf8", check=True)
+        js = json.loads(out.stdout)
+        self.assertGreaterEqual(sum(len(x["made"]) for x in js["lessons"]), 10)   # not vacuous
+        for b, got in zip(bodies, js["lessons"]):
+            made, probs = lesson.parse(b)
+            self.assertEqual(got["problems"], probs, b[:60])
+            self.assertEqual(got["made"], [py_summary(l) for l in made], b[:60])
+        for e, got in zip(exprs, js["exprs"]):
+            try:
+                want = lesson.arithmetic(e)
+            except (ValueError, ZeroDivisionError, OverflowError, SyntaxError, RecursionError):
+                want = None
+            if want is None or got is None:
+                self.assertEqual(got, want, e)
+            else:
+                self.assertAlmostEqual(got, want, msg=e)
+        for (clip, tok), (body, looks) in zip(extracts, js["extracts"]):
+            self.assertEqual(body, lesson.extract(clip, tok))
+            self.assertEqual(looks, lesson.looks_like_reply(clip))
+
+
+class ChangeTests(unittest.TestCase):
+    def test_candidates_and_taught(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = State(Path(d, "data"))
+            ws = Path(d, "ws")
+            ws.mkdir()
+            (ws / "a.py").write_text("\n".join(f"x{i} = {i}" for i in range(20)))
+            (ws / "tiny.py").write_text("x = 1\n")
+            c = changes.candidates([str(ws)], st.d["taught"])
+            self.assertEqual([x.label for x in c], ["ws/a.py"])
+            changes.mark_taught(st, c[0])
+            self.assertEqual(changes.candidates([str(ws)], st.d["taught"]), [])
+            text = (ws / "a.py").read_text().replace("x5 = 5", "x5 = 50\ny = 1\nz = 2")
+            (ws / "a.py").write_text(text)
+            c = changes.candidates([str(ws)], st.d["taught"])
+            self.assertEqual(c[0].first_change, 5)
+            self.assertFalse(c[0].is_new)
+
+    def test_bundle_shares_budget(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(8):
+                Path(d, f"f{i}.py").write_text("\n".join(f"v{i}_{k} = {k} * 2" for k in range(600)))
+            cands = changes.candidates([d], {})
+            parts = changes.bundle(cands)
+            self.assertEqual(len(parts), 6)
+            self.assertLessEqual(sum(len(s) for _, _, s in parts), 37_000)
+
+    def test_redaction_still_applies(self):
+        lines = dict(scan.clean_lines("MOV AL, 5 ; ogrenci no 24011079\nMOV BL, 6", asm=True))
+        self.assertEqual(lines[1], "MOV AL, 5")
+
+
+def free_port(kind=socket.SOCK_STREAM):
+    s = socket.socket(socket.AF_INET, kind)
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+class PhoneLinkTests(unittest.TestCase):
+    """Plays the phone's side of the protocol against the real desktop server."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.state = State(Path(cls.tmp.name))
+        cls.state.add_lesson(lesson.finish(lesson.parse(reply([step(ask=f"Q{i}?") for i in range(4)]))[0][0], "ws/a.py"))
+        cls.decision = True
+        cls.port, cls.udp = free_port(), free_port(socket.SOCK_DGRAM)
+        cls.link = PhoneLink(cls.state, lambda name: cls.decision, port=cls.port, discovery_port=cls.udp)
+        cls.link.start()
+        time.sleep(0.2)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.link.stop()
+        cls.tmp.cleanup()
+
+    def http(self, method, path, token=None, body=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method=method,
+                                     data=json.dumps(body).encode() if body is not None else None)
+        if token:
+            req.add_header("Authorization", "Bearer " + token)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, None
+
+    def test_discovery(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(2)
+        s.sendto(b"UNDERSTOOD?", ("127.0.0.1", self.udp))
+        data, _ = s.recvfrom(512)
+        s.close()
+        hello = json.loads(data)
+        self.assertEqual(hello["app"], "understood")
+        self.assertEqual(hello["id"], self.state.d["id"])
+
+    def test_pair_then_pick_up(self):
+        self.assertEqual(self.http("GET", "/lessons")[0], 401)
+        code, r = self.http("POST", "/pair", body={"device": "Test Phone"})
+        self.assertEqual(code, 200)
+        code, r = self.http("GET", "/lessons", token=r["token"])
+        self.assertEqual(code, 200)
+        self.assertEqual(len(r["lessons"]), 1)
+        dev = next(d for d in self.state.d["devices"].values() if d["name"] == "Test Phone")
+        self.assertIsNotNone(dev["last_sync"])
+
+    def test_phone_makes_lessons_from_prepared_request(self):
+        ws = Path(self.tmp.name, "ws")
+        ws.mkdir(exist_ok=True)
+        (ws / "loop.py").write_text("\n".join(f"while not ready_{i}():\n    pass" for i in range(10)))
+        self.state.d["folders"] = [str(ws)]
+        code, r = self.http("POST", "/pair", body={"device": "Bus Phone"})
+        tok = r["token"]
+        _, first = self.http("GET", "/lessons", token=tok)
+        job = first["job"]
+        self.assertEqual(job["files"], ["ws/loop.py"])
+        self.assertTrue(job["request"].startswith(f"Put {job['token']} alone"))
+        self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["job"]["token"], job["token"])   # stable
+
+        # On the bus: the phone's own checker made this; it comes back once on Wi-Fi.
+        (made,), _ = lesson.parse(text_lesson("Waiting on a ready flag"))
+        made = lesson.finish(made, "ws/loop.py")
+        junk = {"id": "x", "title": "Junk", "steps": []}
+        self.assertEqual(self.http("POST", "/made", body={"token": job["token"], "lessons": [made, junk]})[0], 401)
+        code, r = self.http("POST", "/made", token=tok, body={"token": job["token"], "lessons": [made, junk]})
+        self.assertEqual(r["saved"], [made["id"]])
+        stored = json.loads((self.state.lessons_dir / f"{made['id']}.json").read_text(encoding="utf8"))
+        self.assertEqual(stored["steps"][0]["choices"], made["steps"][0]["choices"])   # phone's order kept
+        self.assertEqual(stored["made_on"], "phone")
+        self.assertIn(str(ws / "loop.py"), self.state.d["taught"])
+
+        _, after = self.http("GET", "/lessons", token=tok)
+        self.assertIsNone(after["job"])                       # nothing left to learn from
+        self.assertIn(made["id"], [l["id"] for l in after["lessons"]])
+        # Sending again (phone retried after a dropped connection) doesn't duplicate.
+        self.http("POST", "/made", token=tok, body={"token": job["token"], "lessons": [made]})
+        self.assertEqual(sum(l["id"] == made["id"] for l in self.state.lessons()), 1)
+        self.state.d["folders"] = []
+
+    def test_serves_phone_app(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/app", timeout=5) as r:
+            body = r.read()
+            self.assertEqual(r.headers["Content-Type"], "application/vnd.android.package-archive")
+        self.assertTrue(body.startswith(b"PK"))
+
+    def test_declined(self):
+        type(self).decision = False
+        try:
+            self.assertEqual(self.http("POST", "/pair", body={"device": "Stranger"})[0], 403)
+        finally:
+            type(self).decision = True
+
+
+if __name__ == "__main__":
+    unittest.main()

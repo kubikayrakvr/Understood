@@ -1,0 +1,94 @@
+"""Requests prepared on the computer, so the phone can take them to Gemini by itself (on the bus, say)
+and bring the lessons back the next time it's on the same Wi-Fi."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+import secrets
+import time
+
+from . import changes, lesson
+
+KEEP_DAYS = 30
+
+
+def current(state) -> dict | None:
+    """The request covering everything changed since the last lessons. Stays the same while nothing changes."""
+    with state.lock:
+        cands = changes.candidates(state.d["folders"], state.d["taught"])[:6]
+        if not cands:
+            if state.d.pop("job", None) is not None:
+                state.save()
+            return None
+        key = hashlib.sha256("|".join(f"{c.path}:{c.file.digest}" for c in cands).encode()).hexdigest()[:16]
+        job = state.d.get("job")
+        if job and job.get("key") == key:
+            rec = _load(state, job["token"])
+            if rec:
+                return public(rec)
+        parts = changes.bundle(cands)
+        if not parts:
+            return None
+        token = "U" + secrets.token_hex(4).upper()
+        rec = {"token": token, "key": key, "created": time.time(),
+               "files": [c.label for c, _, _ in parts],
+               "request": lesson.request(token, [(c.label, n, s) for c, n, s in parts], state.d["concepts"]),
+               "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]} for c, _, _ in parts}}
+        (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        state.d["job"] = {"token": token, "key": key}
+        state.save()
+        _tidy(state)
+        return public(rec)
+
+
+def public(rec: dict) -> dict:
+    return {k: rec[k] for k in ("token", "files", "request", "created")}
+
+
+def accept(state, token: str, items: list) -> list[str]:
+    """Lessons the phone made from a request. Re-checked here; returns the ids that are now stored."""
+    token = re.sub(r"[^A-Za-z0-9]", "", str(token))[:20]
+    rec = _load(state, token) if token else None
+    saved = []
+    with state.lock:
+        for item in (items or [])[:5]:
+            if not isinstance(item, dict):
+                continue
+            checked, _ = lesson.check(copy.deepcopy(item), balance=False)   # keep the phone's choice order
+            if not checked:
+                continue
+            lid = re.sub(r"[^A-Za-z0-9_-]", "", str(item.get("id", "")))[:40] or secrets.token_hex(6)
+            if not (state.lessons_dir / f"{lid}.json").exists():
+                created = item.get("created") if isinstance(item.get("created"), str) else ""
+                checked.update(id=lid, created=created[:19] or time.strftime("%Y-%m-%dT%H:%M:%S"),
+                               source=str(item.get("source") or ", ".join(rec["files"] if rec else []))[:200],
+                               made_on="phone")
+                state.add_lesson(checked)
+            saved.append(lid)
+        if saved and rec:
+            for path, snap in rec["snapshot"].items():
+                state.d["taught"][path] = snap
+            (state.jobs_dir / f"{token}.json").unlink(missing_ok=True)
+            if (state.d.get("job") or {}).get("token") == token:
+                state.d.pop("job")
+            state.save()
+    return saved
+
+
+def _load(state, token):
+    try:
+        return json.loads((state.jobs_dir / f"{token}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _tidy(state):
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for p in state.jobs_dir.glob("*.json"):
+        try:
+            if p.stat().st_mtime < cutoff:
+                p.unlink()
+        except OSError:
+            pass
