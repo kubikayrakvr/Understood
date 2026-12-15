@@ -127,6 +127,17 @@ p { margin: 0 0 14px; }
 .dock .primary { max-width: 516px; margin: 0 auto; }
 .takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
 .score { font: 400 48px var(--serif); color: var(--teal); }
+.next .from { margin: 0; min-height: 0; display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; font-size: 14px; font-weight: 600; color: var(--teal); padding: 0 0 10px; overflow-wrap: anywhere; }
+.next .from span { flex: none; font-weight: 400; color: var(--mute); }
+.list .t2 { font: 600 16px/1.3 var(--sans); }
+.list .go::after { content: "›"; margin-left: auto; color: var(--teal); font-size: 22px; }
+.list.acts, .list.past { margin-top: 18px; }
+.up { font-size: 15px; font-weight: 600; color: var(--teal); padding: 6px 12px 6px 0; }
+.num { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line); font: 600 13px/23px var(--sans); text-align: center; color: var(--mute); }
+.num.ok { background: var(--teal); border-color: var(--teal); color: var(--paper); }
+.make .own { margin-top: 0; }
+.make .topic:last-child { border-bottom: 0; padding-bottom: 0; }
+.sheet .plain .make { border: 0; padding: 0; } .sheet .plain .kicker { margin-top: 0; }
 .lhead { display: flex; justify-content: space-between; align-items: baseline; }
 .lhead button { font-size: 14px; font-weight: 600; color: var(--teal); padding: 6px 2px; }
 .list .item .rm { margin-left: auto; flex: none; font-size: 14px; font-weight: 600; color: var(--no); padding: 8px 4px; }
@@ -180,7 +191,7 @@ function ago(t) { if (!t) return "never"; const s = (Date.now() - t) / 1000; ret
 // Back button (Android) — returns "true" when handled.
 window.back = () => {
   if ($(".sheet")) { $(".sheet").remove(); return true; }
-  if (editing) { editing = false; home(); return true; }
+  if (view.name === "group" && view.from) { view.from(); return true; }
   if (view.name !== "home") { home(); return true; }
   return false;
 };
@@ -210,10 +221,8 @@ function fileList(files) {
   return names.length <= 3 ? names.join(", ") : names.slice(0, 3).join(", ") + ` and ${names.length - 3} more`;
 }
 
-let editing = false;
 function home() {
   view = { name: "home" }; load();
-  if (!lessons.length) editing = false;
   const st = JSON.parse(N.status());
   const pcs = st.computers;
   const status = st.syncing ? `<span class="spin" style="width:12px;height:12px;border-width:2px"></span>Checking for new lessons…`
@@ -240,44 +249,44 @@ function home() {
   const tab = localStorage.tab || (busy.general && !busy.code ? "general" : "code");
   const mine = lessons.filter(l => kindOf(l) === tab);
   const next = mine.find(l => !P(l.id).done && P(l.id).step > 0) || mine.find(l => !P(l.id).done) || null;
-  const rest = mine.filter(l => l !== next);
-  if (editing && mine.length) return editList(h, mine);
-  editing = false;
+  const groups = groupsOf(mine), here = next && groups.find(g => g.lessons.includes(next));
   if (pend) h += pendingCard(pend);
   h += `<div class="tabs">${[["code", "Your code"], ["general", "General"]].map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? "on" : busy[k] ? "dot" : ""}">${t}</button>`).join("")}</div>`;
   if (next) {
     const p = P(next.id), started = p.step > 0;
-    h += `<div class="kicker">${started ? "Continue" : "Next up"}</div><div class="next"><h1>${esc(next.title)}</h1>
+    h += `<div class="kicker">${started ? "Continue" : "Next up"}</div><div class="next"><button class="from" id="here">${esc(here.name)}<span>${here.lessons.length > 1 ? `${here.lessons.indexOf(next) + 1} of ${here.lessons.length}` : ""} ›</span></button><h1>${esc(next.title)}</h1>
       ${next.summary ? `<p class="mute">${esc(next.summary)}</p>` : ""}
-      <div class="meta">${started ? `Step ${p.step + 1} of ${next.steps.length}` : `${next.steps.length} steps · about ${minutes(next)} min`}${next.source ? " · " + esc(fileList(next.source.split(", "))) : ""}</div>
+      <div class="meta">${started ? `Step ${p.step + 1} of ${next.steps.length}` : `${next.steps.length} steps · about ${minutes(next)} min`}</div>
       <button class="primary" id="start">${started ? "Continue" : "Start"}</button></div>`;
   }
   const due = dueReviews();
-  if (due.length && !pend) h += `<div class="kicker">Review</div><button class="review" id="rev"><span class="n">${Math.min(due.length, 5)}</span>
-    <span><span>Questions from earlier lessons</span><br><span class="s">A minute, so what you learned stays</span></span></button>`;
-  if (job && !pend && tab === "code") h += jobCard(job);
+  if (job && !pend && tab === "code" && !next) h += jobCard(job);
   // Nothing waiting: suggest what to learn instead of ending here.
   const idle = !next && !pend && !(job && tab === "code");
   const older = tab === "code" ? suggestions("code") : [];
   if (idle && (tab === "general" || older.length))
-    h += `<div class="kicker">${tab === "code" ? "Code you haven't studied yet" : "Keep learning"}</div><div class="make">${learnBody(tab)}</div>`;
+    h += `<div class="kicker">${tab === "code" ? "Code you haven't studied yet" : "Learn something new"}</div><div class="make">${learnBody(tab)}</div>`;
   else if (idle) h += `<div class="kicker">All caught up</div><p class="mute">When you or your agents change code in your folders, it shows up here.</p>`;
-  else if (!pend && (tab === "general" || older.length))
-    h += `<button class="linkish" id="learn" style="margin-top:14px">${tab === "code" ? "Study older code instead" : "Learn about something else"}</button>`;
-  if (rest.length) {
-    h += `<div class="lhead"><div class="kicker">${next ? "Other lessons" : "Your lessons"}</div><button id="edit">Edit</button></div><div class="list">` + rest.map(l => {
-      const p = P(l.id), frac = p.done ? 1 : p.step / l.steps.length;
-      const fresh = !p.done && !p.step && !Object.keys(p.answers).length;
-      return `<button class="item" data-id="${l.id}">${ring(frac)}<div><div class="t">${esc(l.title)}${fresh ? `<span class="pill">New</span>` : ""}</div><div class="s">${p.done ? "Done · " + firstTry(l) + " right first time" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `${l.steps.length} steps`}</div></div></button>`;
-    }).join("") + `</div>`;
-  }
-  if (!rest.length && mine.length) h += `<button class="linkish" id="edit" style="margin-top:28px">Remove lessons</button>`;
+  // Everything else is one quiet line each.
+  const line = (id, title, sub, lead) => `<button class="item go" id="${id}">${lead || ""}<div><div class="t2">${title}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div></button>`;
+  let acts = "";
+  if (due.length && !pend) acts += line("rev", "Quick review", `${Math.min(due.length, 5)} question${due.length > 1 ? "s" : ""} from earlier lessons`);
+  if (job && !pend && tab === "code" && next) acts += line("newcode", "New code", esc(fileList(job.files)));
+  let more = "";
+  if (!idle && !pend && (tab === "general" || older.length)) more += line("learn", tab === "code" ? "Study older code" : "Learn something new");
+  if (acts) h += `<div class="list acts">${acts}</div>`;
+  const left = groups.filter(g => !g.done && g !== here), past = groups.filter(g => g.done);
+  if (left.length) h += `<div class="kicker">${tab === "code" ? "Other files" : "Other topics"}</div><div class="list">${left.map(groupRow).join("")}</div>`;
+  if (past.length) more += line("past", "Finished", `${past.length} ${tab === "code" ? "file" : "topic"}${past.length > 1 ? "s" : ""}`);
+  if (more) h += `<div class="list past">${more}</div>`;
   h += `</div>`;
   app.innerHTML = h;
   if (next) $("#start").onclick = () => open(next.id);
-  document.querySelectorAll(".item").forEach(b => b.onclick = () => open(b.dataset.id, true));
+  if (next) $("#here").onclick = () => groupPage(here.key);
+  wireGroups(home);
+  if (past.length) $("#past").onclick = () => finishedPage(tab);
+  if ($("#newcode")) $("#newcode").onclick = () => jobSheet(job);
   $("#st").onclick = computers;
-  if ($("#edit")) $("#edit").onclick = () => { editing = true; home(); };
   if (newer) $("#upd").onclick = () => { N.update(newer.host, newer.port || 47820); toast("Downloading… then tap the file to install"); };
   if ($("#rev")) $("#rev").onclick = () => review(due.slice(0, 5));
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { localStorage.tab = b.dataset.tab; home(); });
@@ -299,18 +308,17 @@ function suggestions(kind) {
     .map(j => ({ job: j, t: base(j.files[0]), why: j.files[0] }));
   const seen = new Set([...tried(), ...lessons.map(l => l.title)].map(x => x.toLowerCase())), next = [];
   for (const l of lessons.filter(l => P(l.id).done)) for (const t of l.topics || [])
-    if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); next.push({ t, why: "After “" + l.title + "”" }); }
+    if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); next.push({ t }); }
   const out = next.slice(0, 3);
-  for (const t of STARTERS) if (out.length < 3 && !seen.has(t.toLowerCase())) out.push({ t, why: "A good place to start" });
+  for (const t of STARTERS) if (out.length < 3 && !seen.has(t.toLowerCase())) out.push({ t });
   return out;
 }
 
 let offered = [];
 function learnBody(kind) {
   offered = suggestions(kind);
-  return `${offered.map((s, k) => `<button class="topic" data-k="${k}"><span>${esc(s.t)}<span class="s">${esc(s.why)}</span></span></button>`).join("")}
-    ${kind === "code" ? `<p class="fine">Lessons on the ideas in it, then how it's written.</p>` : `<div class="own"><input id="own" placeholder="Or type any topic" maxlength="200"><button class="primary" id="owngo">Go</button></div>
-    <p class="fine">One trip to Gemini brings back a short series.</p>`}`;
+  const list = offered.map((s, k) => `<button class="topic" data-k="${k}"><span>${esc(s.t)}${s.why ? `<span class="s">${esc(s.why)}</span>` : ""}</span></button>`).join("");
+  return kind === "code" ? list : `<div class="own"><input id="own" placeholder="Any topic" maxlength="200"><button class="primary" id="owngo">Go</button></div>${list}`;
 }
 function wireLearn(root) {
   root.querySelectorAll(".topic").forEach(b => b.onclick = () => learn(offered[+b.dataset.k]));
@@ -340,20 +348,83 @@ const newToken = () => "U" + Array.from({ length: 8 }, () => "0123456789ABCDEF"[
 
 // Files left out of the next request, by job token.
 let leaveOut = { token: "", off: new Set() };
-// Editing the list: remove lessons you're done with (here and on the computer they came from).
-function editList(h, mine) {
-  h += `<div class="lhead"><div class="kicker">Your lessons</div><button id="done">Done</button></div><div class="list">` + mine.map(l => {
-    const p = P(l.id);
-    return `<div class="item">${ring(p.done ? 1 : p.step / l.steps.length)}<div><div class="t">${esc(l.title)}</div><div class="s">${p.done ? "Done" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `${l.steps.length} steps`}</div></div><button class="rm" data-id="${esc(l.id)}">Remove</button></div>`;
-  }).join("") + `</div><p class="fine mute small" style="margin-top:16px">Removed lessons also go from your computer. Your code isn't touched.</p></div>`;
-  app.innerHTML = h;
-  $("#st").onclick = computers;
-  $("#done").onclick = () => { editing = false; home(); };
+/* ------------------------------------------------------------ lessons by file or topic */
+// Lessons made together are a second apart, the first one newest. Returns them in the order to take them.
+function batches(list) {
+  const out = [];
+  for (const l of list) {   // newest first
+    const b = out[out.length - 1], prev = b && b[b.length - 1];
+    if (prev && (prev.source || "") === (l.source || "") && (prev.series || "") === (l.series || "") && Date.parse(prev.created) - Date.parse(l.created) <= 3000) b.push(l);
+    else out.push([l]);
+  }
+  return out;
+}
+
+// Series made before topics were stored with them: take the names from the list of topics asked for, if they line up.
+function oldNames() {
+  if (localStorage.names) return JSON.parse(localStorage.names);
+  const loose = batches(lessons.filter(l => !l.source && !l.series)), asked = tried().slice().reverse(), names = {};
+  if (loose.length === asked.length) loose.forEach((b, i) => b.forEach(l => names[l.id] = asked[i]));
+  if (lessons.length) localStorage.names = JSON.stringify(names);
+  return names;
+}
+
+function groupsOf(list) {
+  const names = oldNames(), all = new Map();
+  for (const b of batches(list)) {
+    const l = b[0], name = l.source ? fileList(l.source.split(", ")) : l.series || names[l.id] || l.title;
+    const key = l.source ? "code:" + l.source : "topic:" + name.toLowerCase();
+    if (!all.has(key)) all.set(key, { key, name, lessons: [] });
+    all.get(key).lessons.unshift(...b);   // older batches come first
+  }
+  return [...all.values()].map(g => ({ ...g, finished: g.lessons.filter(l => P(l.id).done).length }))
+    .map(g => ({ ...g, done: g.finished === g.lessons.length }));
+}
+const groupOf = l => groupsOf(lessons.filter(x => kindOf(x) === kindOf(l))).find(g => g.lessons.includes(l));
+
+const groupRow = g => `<button class="item go" data-g="${esc(g.key)}">${ring(g.finished / g.lessons.length)}<div><div class="t">${esc(g.name)}</div>
+  <div class="s">${g.done ? `${g.lessons.length} lesson${g.lessons.length > 1 ? "s" : ""}` : `${g.finished} of ${g.lessons.length} done`}</div></div></button>`;
+function wireGroups(from) { document.querySelectorAll("[data-g]").forEach(b => b.onclick = () => groupPage(b.dataset.g, from)); }
+
+function finishedPage(kind) {
+  view = { name: "group", from: home };
+  const gs = groupsOf(lessons.filter(l => kindOf(l) === kind)).filter(g => g.done);
+  if (!gs.length) return home();
+  app.innerHTML = `<div class="screen"><button class="up" id="up">‹ Lessons</button><h1>Finished</h1><div class="list">${gs.map(groupRow).join("")}</div></div>`;
+  $("#up").onclick = home;
+  wireGroups(() => finishedPage(kind));
+  scrollTo(0, 0);
+}
+
+// One file or topic: its lessons in order.
+function groupPage(key, from, editing) {
+  from = from || home;
+  const g = groupsOf(lessons).find(x => x.key === key);
+  if (!g) return from();
+  view = { name: "group", from };
+  const src = g.lessons[0].source;
+  app.innerHTML = `<div class="screen"><div class="lhead"><button class="up" id="up">‹ Back</button><button id="edit">${editing ? "Done" : "Edit"}</button></div>
+    <h1>${esc(g.name)}</h1>${src && src !== g.name ? `<p class="mute small" style="overflow-wrap:anywhere">${esc(src)}</p>` : ""}
+    <div class="list">${g.lessons.map((l, i) => {
+      const p = P(l.id), body = `<span class="num${p.done ? " ok" : ""}">${p.done ? "✓" : i + 1}</span><div><div class="t">${esc(l.title)}</div><div class="s">${p.done ? "Done" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `About ${minutes(l)} min`}</div></div>`;
+      return editing ? `<div class="item">${body}<button class="rm" data-id="${esc(l.id)}">Remove</button></div>` : `<button class="item" data-id="${esc(l.id)}">${body}</button>`;
+    }).join("")}</div>${editing ? `<p class="fine mute small" style="margin-top:16px">Removed lessons also go from your computer. Your code isn't touched.</p>` : ""}</div>`;
+  $("#up").onclick = from;
+  $("#edit").onclick = () => groupPage(key, from, !editing);
+  document.querySelectorAll("button.item").forEach(b => b.onclick = () => open(b.dataset.id, true));
   document.querySelectorAll(".rm").forEach(b => b.onclick = () => {
     if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Tap to remove"; return; }
-    removeLesson(b.dataset.id);
-    home();
+    removeLesson(b.dataset.id); load();
+    groupPage(key, from, true);
   });
+  if (!editing) scrollTo(0, 0);
+}
+
+function jobSheet(job) {
+  const d = document.createElement("div"); d.className = "sheet"; d.innerHTML = `<div class="plain">${jobCard(job)}</div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  wire(job, null);
 }
 
 function removeLesson(id) {
@@ -449,11 +520,13 @@ function wire(job, pend) {
     const files = job.files.filter(f => !leaveOut.off.has(f));
     const req = buildRequest(job, focus);
     setPending({ pc: job.pc, token: job.token, files, round: 0, at: Date.now(), req });
+    if ($(".sheet")) $(".sheet").remove();
     askLessons(req);
     localStorage.removeItem("focus");
     home();
   });
   on("skipjob", () => {
+    if ($(".sheet")) $(".sheet").remove();
     const d = document.createElement("div"); d.className = "sheet";
     d.innerHTML = `<div><h2 style="margin-top:0">Skip this code?</h2><p class="mute">It won't come up for lessons again unless it changes. ${job.pcName ? esc(job.pcName) + " hears about it the next time it's reachable." : ""}</p>
       <button class="primary" id="yes">Skip it</button><button class="ghost" id="no">Keep it</button></div>`;
@@ -523,6 +596,7 @@ function fixByItself() {
 function keepLessons(p, made, problems) {
   Lesson.markCode(made, p.req || "");
   const done = made.map((l, i) => Lesson.finish(l, p.files.join(", "), i));
+  if (!p.files.length) done.forEach(l => l.series = String(p.series || p.topic || done[0].title).slice(0, 80));
   const r = N.saveLessons(JSON.stringify(done), p.pc, p.token);
   if (r !== "ok") return toast("Couldn't save the lessons: " + r);
   localStorage.used = JSON.stringify(used().concat(p.token).slice(-50));
@@ -683,7 +757,7 @@ function finish() {
   p.done = true; p.step = 0;
   schedule(l); save();
   view = { name: "end" };
-  const after = lessons.find(x => kindOf(x) === kindOf(l) && !P(x.id).done);
+  const todo = x => !P(x.id).done, after = (groupOf(l)?.lessons || []).find(todo) || lessons.find(x => kindOf(x) === kindOf(l) && todo(x));
   const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
   app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
     <div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>
@@ -720,7 +794,7 @@ function moreSheet(l, kind) {
     const token = newToken();
     const pcs = JSON.parse(N.status()).computers;
     const req = Lesson.followupRequest(token, l, kind, { struggled, note: $("#note").value.trim(), covered: lessons.filter(x => x !== l).map(x => x.title) });
-    setPending({ pc: l.from || (pcs[0] && pcs[0].id) || "", token, files: (l.source || "").split(", ").filter(Boolean), round: 0, at: Date.now(), after: l.title, req });
+    setPending({ pc: l.from || (pcs[0] && pcs[0].id) || "", token, files: (l.source || "").split(", ").filter(Boolean), round: 0, at: Date.now(), after: l.title, series: l.source ? "" : groupOf(l).name, req });
     d.remove();
     askLessons(req);
     home();

@@ -50,7 +50,7 @@ FORMAT = """\
 REPLY FORMAT
 Plain text lines, each starting with one of these labels. No JSON, no Markdown, no bold.
 
-LESSON: the idea, in plain words (max 60 characters)
+LESSON: a short name for the idea, in plain words, like a chapter title (2 to 5 words)
 SUMMARY: one sentence: what I'll understand after this
 STEP: a question I'd naturally ask (max 60)
 TEXT: the situation, at most 3 short sentences

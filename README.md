@@ -38,7 +38,8 @@ what you want to understand. **Not interested in this code** skips it until it c
 **Too easy** / **Confusing** under a step tells future requests how to pitch the next lessons.
 
 **Two tabs (phone).** **Your code** holds lessons made from your files; **General** holds lessons on topics.
-A dot on the other tab means something is waiting there.
+A dot on the other tab means something is waiting there. Lessons are grouped by the file or topic they came from:
+tap one to see its lessons in order, or **Edit** there to remove some. Completed ones move to **Finished**.
 
 - *Your code*: lessons start with the idea, without code. The last few steps move to the real lines in your file:
   recognising the idea there, the decision behind it, and whether it was a good one. Each snippet is labelled with

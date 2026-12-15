@@ -465,7 +465,9 @@ class PhoneLinkTests(unittest.TestCase):
         self.state.d["about"] = ""
         # ...while a reply to the old one, already on its way, still counts
         (made,), _ = lesson.parse(text_lesson("Why errors fade"))
-        self.http("POST", "/made", token=tok, body={"token": offer["token"], "lessons": [lesson.finish(made, "old/pid.py")]})
+        self.http("POST", "/made", token=tok, body={"token": offer["token"],
+                  "lessons": [{**lesson.finish(made, "old/pid.py"), "series": " Control\n loops "}]})
+        self.assertEqual([l.get("series") for l in self.state.lessons() if l["id"] == made["id"]], ["Control loops"])
         self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [])
         self.state.remove_lesson(made["id"])
         self.state.d["folders"] = []

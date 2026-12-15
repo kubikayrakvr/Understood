@@ -98,6 +98,8 @@ def accept(state, token: str, items: list) -> list[str]:
                 checked.update(id=lid, created=created[:19] or time.strftime("%Y-%m-%dT%H:%M:%S"),
                                source=str(item.get("source") or ", ".join(rec["files"] if rec else []))[:200],
                                made_on="phone")
+                if item.get("series"):   # the topic it was made for, so the phone can group it
+                    checked["series"] = re.sub(r"\s+", " ", str(item["series"])).strip()[:80]
                 state.add_lesson(checked)
             saved.append(lid)
         if saved and rec:
