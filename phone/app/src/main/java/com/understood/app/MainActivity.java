@@ -298,12 +298,23 @@ public class MainActivity extends Activity {
         /** The same for a lesson request, and the helper (if it's on) does the tapping there. */
         @JavascriptInterface public void askAuto(String text, boolean temporary) { toGemini(text, true, temporary); }
 
-        /** "on", "off", or "locked" where Android wants an extra yes for apps installed outside a store. */
-        @JavascriptInterface public String auto() { return Helper.on() ? "on" : Build.VERSION.SDK_INT >= 33 ? "locked" : "off"; }
+        /** "asleep": allowed in the settings, but the phone shut it down and didn't start it again. Otherwise "on", "off", or "locked" where Android wants an extra yes for apps installed outside a store. */
+        @JavascriptInterface public String auto() { return Helper.on() ? "on" : Helper.allowed(MainActivity.this) ? "asleep" : Build.VERSION.SDK_INT >= 33 ? "locked" : "off"; }
 
         @JavascriptInterface public void autoSettings() {
             runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         }
+
+        /** Where the phone maker lets an app start by itself, as far as that's known; else the app's own settings. */
+        @JavascriptInterface public void keepAlive() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+                } catch (ActivityNotFoundException | SecurityException e) { appSettings(); }
+            });
+        }
+
+        @JavascriptInterface public boolean xiaomi() { return "xiaomi".equalsIgnoreCase(Build.MANUFACTURER); }
 
         @JavascriptInterface public void appSettings() {
             runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

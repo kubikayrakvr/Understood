@@ -60,6 +60,8 @@ to the first lesson. Gemini has to stay on screen meanwhile; tap the green label
 
 - It uses Android's accessibility permission, which Android describes as full control of the screen. Understood's own
   code (`Helper.java`) limits it: it only looks while it's making lessons, and only at Gemini's window.
+- Some phones (Xiaomi among them) kill the helper when you swipe Understood away, and leave it looking switched on. The app
+  notices and shows the way: switch the helper off and on, and allow **Autostart** so it doesn't happen again.
 - It finds buttons by their internal names and place, so Gemini's language doesn't matter. If Gemini's layout changes
   and a button isn't found, it tells you which one to tap and carries on from there.
 - Google may not like automated tapping in its apps. It's off until you turn it on.

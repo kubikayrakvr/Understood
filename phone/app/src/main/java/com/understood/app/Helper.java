@@ -60,6 +60,14 @@ public class Helper extends AccessibilityService {
 
     static boolean on() { return running != null; }
 
+    /** Switched on in Android's settings, whether or not it's running now. */
+    static boolean allowed(Context c) {
+        String on = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (on != null) for (String s : on.split(":"))
+            if (new android.content.ComponentName(c, Helper.class).equals(android.content.ComponentName.unflattenFromString(s))) return true;
+        return false;
+    }
+
     /** Call right after opening Gemini with this request. */
     static void start(String request, boolean temporary) {
         Helper h = running;
