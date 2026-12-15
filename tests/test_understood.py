@@ -214,6 +214,7 @@ class PhoneParityTests(unittest.TestCase):
                                      "STEP: F\nTEXT: f\nFLOW: A -> B → C\n"),
                    "```\n" + text_lesson().replace("STEP:", "**STEP:**").replace("RIGHT:", "- RIGHT:")
                    .replace("The flag", "The \\_ready\\_ flag") + "```",
+                   text_lesson(extra="STEP: M\nTEXT: Here $x\\_k = \\{1\\}$, \\(a^2\\) and \\[0\\] for $5 or **$y_1$ b**.\n"),
                    text_lesson(extra="STEP: N\nTEXT: t\nASK: How many?\nRIGHT: about 76 ms\nWRONG: 75 ms\nREVEAL: r\nCALC: 380//5\n"),
                    text_lesson(extra="STEP: Bad\nTEXT: t\nASK: How many?\nRIGHT: 3\nWRONG: 4\nREVEAL: r\nCALC: 2+2+2\n"),
                    text_lesson(n=2), "Sure! Here's an explanation.", reply([step(ask=f"Q{i}?") for i in range(5)]),
@@ -255,6 +256,10 @@ class PhoneParityTests(unittest.TestCase):
         self.assertEqual(none, lesson.request("UTOK", [("a/b.py", "", "L1  x = 1"), ("a/c.py", "", "L1  y = 1")], []))
         self.assertEqual(js["said"], {"got": ["the bowl"], "missing": ["limits"], "wrong": [], "better": "So it rolls down."})
         self.assertIsNone(js["nothing"])
+        self.assertEqual(js["translation"], {"all": True, "answers": True, "alike": None, "half": None, "asked": True,
+                                             "last": ["LANGUAGE", "HOW MUCH TO WRITE"]})
+        self.assertEqual(js["math"], {"inline": [0, 2, 0, 0, 0], "safe": False, "latex": [True, True, False, False],
+                                      "cut": [[1, False, False], [1, False, False]]})
         self.assertEqual(js["marked"], [[[s.get("visual", {}).get("where") for s in l["steps"]] for l in made]])
         # The phone writes its own follow-up requests with the same teaching instructions.
         self.assertEqual(js["prompt"].pop("who"), [lesson.who(), lesson.who("I study biology")])
@@ -565,7 +570,8 @@ class PhoneLinkTests(unittest.TestCase):
         # ...while a reply to the old one, already on its way, still counts
         (made,), _ = lesson.parse(text_lesson("Why errors fade"))
         self.http("POST", "/made", token=tok, body={"token": offer["token"],
-                  "lessons": [{**lesson.finish(made, "old/pid.py"), "series": " Control\n loops "}]})
+                  "lessons": [{**lesson.finish(made, "old/pid.py"), "series": " Control\n loops ", "lang": "tr"}]})
+        self.assertEqual([l.get("lang") for l in self.state.lessons() if l["id"] == made["id"]], ["tr"])
         self.assertEqual([l.get("series") for l in self.state.lessons() if l["id"] == made["id"]], ["Control loops"])
         self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [])
         self.state.remove_lesson(made["id"])

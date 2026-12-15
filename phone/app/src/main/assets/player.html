@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="katex/katex.min.css">
 <style>
 :root {
   --paper: #FAF8F2; --card: #FFFFFF; --ink: #1E2729; --mute: #5A6764; --faint: #8C9996;
@@ -88,6 +89,7 @@ p { margin: 0 0 14px; }
 .bar span.done { background: var(--teal); opacity: .55; }
 .bar span.cur { background: var(--teal); }
 .top .ask { font-size: 14px; font-weight: 600; color: var(--teal); padding: 6px 10px; border-radius: 16px; background: var(--tint); }
+.top .ask.on { background: var(--teal); color: var(--teal-ink); }
 .step h2 { margin-top: 18px; }
 .step .text { font-size: 18px; }
 .visual { margin: 18px 0; background: var(--card); border-radius: 14px; padding: 16px; }
@@ -102,6 +104,10 @@ p { margin: 0 0 14px; }
 .flow .n:last-child { background: var(--tint); color: var(--teal); font-weight: 600; }
 .flow .a { text-align: center; color: var(--teal); line-height: 1.3; font-size: 16px; }
 .code pre { margin: 0; font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tex p { margin: 0 0 10px; font-size: 16px; } .tex p:last-child { margin: 0; } .tex .li { padding-left: 18px; position: relative; } .tex .li::before { content: "•"; position: absolute; left: 4px; color: var(--teal); }
+.eq { overflow-x: auto; overflow-y: hidden; margin: 10px 0; padding: 2px 0; } .eq .katex-display { margin: 0; } .eq code { font: 13px/1.5 var(--mono); white-space: pre-wrap; }
+.katex { font-size: 1.08em; }
+.where { display: flex; justify-content: space-between; gap: 12px; } .where .src { flex: none; font-weight: 600; color: var(--teal); padding: 0 2px; }
 .q { font-weight: 600; font-size: 18px; margin: 24px 0 12px; }
 .choice { display: flex; gap: 14px; align-items: flex-start; width: 100%; text-align: left; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 9px 0; font-size: 16.5px; transition: border-color .15s, background .15s; }
 .choice .k { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--faint); display: grid; place-items: center; font: 13px var(--serif); color: var(--mute); margin-top: 1px; }
@@ -152,8 +158,9 @@ p { margin: 0 0 14px; }
 
 /* sheet */
 .sheet { position: fixed; inset: 0; background: #0006; display: flex; align-items: flex-end; z-index: 9; animation: fade .2s; }
-.sheet > div { background: var(--paper); width: 100%; border-radius: 20px 20px 0 0; padding: 22px 22px calc(22px + env(safe-area-inset-bottom)); animation: up .25s ease; }
+.sheet > div { background: var(--paper); width: 100%; max-height: 92vh; overflow-y: auto; border-radius: 20px 20px 0 0; padding: 22px 22px calc(22px + env(safe-area-inset-bottom)); animation: up .25s ease; }
 .sheet textarea, .sheet input { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; font: 16px var(--sans); background: var(--card); color: var(--ink); }
+.sheet select { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 12px; font: 16px var(--sans); background: var(--card); color: var(--ink); }
 .sheet textarea { height: 90px; resize: none; }
 @keyframes up { from { transform: translateY(40px); } } @keyframes fade { from { opacity: 0; } }
 .pc { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 16px; background: var(--card); border-radius: 14px; margin: 8px 0; text-align: left; font-size: 17px; }
@@ -165,6 +172,8 @@ p { margin: 0 0 14px; }
 </head>
 <body>
 <div id="app"></div>
+<script src="katex/katex.min.js"></script>
+<script src="math.js"></script>
 <script src="lesson.js"></script>
 <script>
 "use strict";
@@ -182,6 +191,7 @@ const N = window.Android || {
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const M = Tex.inline;   // like esc, with formulas drawn
 const app = $("#app");
 let lessons = [], progress = {}, view = { name: "home" };
 
@@ -210,6 +220,10 @@ const auto = () => !!N.auto && N.auto() === "on";
 const about = () => localStorage.about ?? (JSON.parse(N.status()).computers.find(c => c.about) || {}).about ?? "";
 function askLessons(req) {
   req = Lesson.withAbout(req, about());
+  if (localStorage.langnew === "on" && myLang() && req.includes("HOW TO TEACH")) {
+    req = Lesson.withLanguage(req, inEnglish(myLang()));
+    const p = pending(); if (p) { p.lang = myLang(); setPending(p); }
+  }
   if (auto()) N.askAuto(req, temporary()); else ask(req);
 }
 function ask(text) {
@@ -463,6 +477,7 @@ function jobSheet(job) {
 
 function removeLesson(id) {
   N.removeLesson(id);
+  localStorage.removeItem("tr_" + id);
   delete progress[id];
   for (const k of Object.keys(progress._r || {})) if (k.startsWith(id + ":")) delete progress._r[k];
   save();
@@ -604,6 +619,7 @@ function tryReply(text, manual) {
   if (!p) return;
   text = text || "";
   if (p.explain) return explained(p, text, manual);
+  if (p.translate) return gotTranslation(p, text, manual);
   const body = Lesson.extract(text, p.token) ?? (Lesson.looksLikeReply(text) ? text : null);
   if (!body) {
     if (manual) toast(text.includes(p.token) || /WHO I AM|FIX REQUEST/.test(text) ? "That's the request. Send it in Gemini, then copy the reply." : "Copy Gemini's reply first: the Copy button under it.");
@@ -645,6 +661,7 @@ function keepLessons(p, made, problems) {
   Lesson.markCode(made, p.req || "");
   Lesson.keepPlan(made, p.plan);
   const done = made.map((l, i) => Lesson.finish(l, p.files.join(", "), i));
+  if (p.lang) done.forEach(l => l.lang = p.lang);
   if (!p.files.length) done.forEach(l => l.series = String(p.series || p.topic || done[0].title).slice(0, 80));
   const r = N.saveLessons(JSON.stringify(done), p.pc, p.token);
   if (r !== "ok") return toast("Couldn't save the lessons: " + r);
@@ -694,13 +711,21 @@ function computers() {
     ${N.auto ? `<button class="linkish" id="auto2" style="padding:16px 0 0">${auto() ? "Gemini helper is on · Settings" : "Do the Gemini steps for me"}</button>` : ""}
     ${N.nudge ? `<button class="linkish" id="nudge2" style="padding:14px 0 0">${localStorage.nudge ? "Daily nudge around " + esc(localStorage.nudge) : "Set a daily nudge"}</button>` : ""}
     <p class="small" style="margin:20px 0 6px">What do you do? <span class="mute">Lessons use examples from your world.</span></p>
-    <input id="about" maxlength="200" placeholder="e.g. I study biology and build web apps" value="${esc(about())}"></div>`;
+    <input id="about" maxlength="200" placeholder="e.g. I study biology and build web apps" value="${esc(about())}">
+    <p class="small" style="margin:20px 0 6px">When English gets in the way <span class="mute">A button in each lesson switches to this language.</span></p>
+    ${langSelect()}
+    <label class="opt" style="margin-top:14px"><input type="checkbox" id="langnew" ${localStorage.langnew === "on" ? "checked" : ""}><span>Write new lessons in it from the start</span></label></div>`;
   d.onclick = e => { if (e.target === d) d.remove(); };
   document.body.append(d);
   d.querySelectorAll(".pcrow button").forEach(b => b.onclick = () => {
     if (b.dataset.sure) { N.forget(b.dataset.id); d.remove(); home(); toast("Forgotten. Its lessons stay on this phone."); }
     else { b.dataset.sure = "1"; b.textContent = "Tap again to forget"; }
   });
+  $("#lang").onchange = e => { localStorage.lang = e.target.value; };
+  $("#langnew").onchange = e => {
+    if (e.target.checked && !myLang()) { e.target.checked = false; return toast("Choose a language first"); }
+    localStorage.langnew = e.target.checked ? "on" : "off";
+  };
   $("#about").onchange = e => { localStorage.about = e.target.value.trim(); };
   if ($("#nudge2")) $("#nudge2").onclick = () => { d.remove(); nudgeSheet(); };
   if ($("#auto2")) $("#auto2").onclick = () => { d.remove(); auto() ? N.autoSettings() : autoSheet(); };
@@ -734,7 +759,63 @@ function open(id, restart) {
   scrollTo(0, 0);
 }
 
-const prose = t => `<div class="prose">${paragraphs(t).map(x => `<p>${esc(x)}</p>`).join("")}</div>`;
+/* ------------------------------------------------------------ the same lesson in my language */
+const LANGS = ["ar", "az", "bg", "cs", "de", "el", "es", "fa", "fr", "hi", "id", "it", "ja", "ko", "nl", "pl", "pt", "ro", "ru", "sr", "sv", "tr", "uk", "ur", "vi", "zh"];
+const langIn = (code, where) => { try { const n = new Intl.DisplayNames([where], { type: "language" }).of(code); return n[0].toLocaleUpperCase(where) + n.slice(1); } catch (e) { return code; } };
+const inEnglish = code => langIn(code, "en"), ownName = code => langIn(code, code);
+// Chosen here, or the first language of the phone that isn't English.
+const myLang = () => localStorage.lang ?? ((navigator.languages || []).map(x => x.split("-")[0]).find(x => LANGS.includes(x)) || "");
+const langSelect = () => `<select id="lang"><option value="">Choose a language</option>${LANGS.map(c => [c, ownName(c)]).sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => `<option value="${c}" ${c === myLang() ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+const otherLang = l => l.lang ? "en" : myLang();
+// The stored translation of a lesson, if it has one in the language I'd switch to now.
+function translationOf(l) {
+  try { const t = JSON.parse(localStorage["tr_" + l.id] || "null"); return t && t.lang === otherLang(l) ? Lesson.translated(l, t.list) : null; } catch (e) { return null; }
+}
+const shown = l => P(l.id).tr && translationOf(l) || l;
+function langButton(l) {
+  const on = shown(l) !== l;
+  return `<button class="ask${on ? " on" : ""}" id="flip" aria-pressed="${on}">${otherLang(l) ? esc(ownName(otherLang(l))) : "Translate"}</button>`;
+}
+function wireLang(l) {
+  $("#flip").onclick = () => {
+    if (!translationOf(l)) return translateSheet(l);
+    P(l.id).tr = shown(l) === l; save();
+    const y = scrollY; view.draw(); scrollTo(0, y);
+  };
+}
+let held = null;   // the lesson as I left it for Gemini, with what I'd already answered
+function translateSheet(l) {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">${l.lang ? "Read this lesson in English" : "Read this lesson in your language"}</h2>
+    <p class="mute small">Gemini translates the whole lesson once. After that the button switches back and forth right away, also offline. Your answers stay.</p>
+    ${l.lang ? "" : langSelect()}<button class="primary" id="trgo" style="margin-top:12px">Translate with Gemini</button></div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  $("#trgo").onclick = () => {
+    if (!l.lang) { if (!$("#lang").value) return toast("Choose a language first"); localStorage.lang = $("#lang").value; }
+    if (translationOf(l)) { d.remove(); P(l.id).tr = true; save(); return view.draw(); }
+    if (pending()) { d.remove(); return toast("Finish what's waiting for Gemini first"); }
+    const lang = otherLang(l), token = newToken(), req = Lesson.translateRequest(token, l, inEnglish(lang));
+    setPending({ token, files: [], at: Date.now(), about: `“${l.title}” in ${inEnglish(lang)}`, translate: l.id, lang, req });
+    held = view;
+    d.remove();
+    askLessons(req);
+    home();
+  };
+}
+function gotTranslation(p, text, manual) {
+  const cut = Lesson.extract(text, p.token), body = cut ?? (/REPLY FORMAT/.test(text) ? "" : text);
+  if (!cut && !/^\W*T1\W*:/m.test(body)) { if (manual) toast("Copy Gemini's reply first: the Copy button under it."); return; }
+  const l = lessons.find(x => x.id === p.translate), list = l && Lesson.parseTranslation(l, body);
+  setPending(null);
+  if (!l) return home();
+  if (list) { localStorage["tr_" + l.id] = JSON.stringify({ lang: p.lang, list }); P(l.id).tr = true; save(); }
+  if (held && held.l && held.l.id === l.id) { view = held; view.draw(); } else open(l.id);
+  held = null;
+  if (!list) message("The translation came back incomplete", [], "The lesson is unchanged. Tap the language button to try again.");
+}
+
+const prose = t => `<div class="prose">${paragraphs(t).map(x => `<p>${M(x)}</p>`).join("")}</div>`;
 // Two or three sentences at a time read easier on a phone than one block.
 function paragraphs(t) {
   const s = t.split(/(?<=[.!?]["”’)]?)\s+(?=\S)/), out = [];
@@ -744,29 +825,34 @@ function paragraphs(t) {
 
 // The big picture first, so the questions have something to hang on.
 function intro(l) {
-  app.innerHTML = `<div class="screen step"><div class="top"><button class="x" id="x" aria-label="Close">✕</button></div>
-    <div class="kicker">In short</div><h1>${esc(l.title)}</h1>${prose(l.brief)}</div>
+  const t = shown(l);
+  view.draw = () => intro(l);
+  app.innerHTML = `<div class="screen step"><div class="top"><button class="x" id="x" aria-label="Close">✕</button><div style="flex:1"></div>${langButton(l)}</div>
+    <div class="kicker">In short</div><h1>${M(t.title)}</h1>${prose(t.brief)}</div>
     <div class="dock"><button class="primary" id="next">Start</button></div>`;
   $("#x").onclick = home;
+  wireLang(l);
   $("#next").onclick = () => { step(); scrollTo(0, 0); };
 }
 
 function step() {
-  const { l } = view, i = view.i, s = l.steps[i], p = P(l.id);
+  const { l } = view, i = view.i, orig = l.steps[i], s = shown(l).steps[i], p = P(l.id);
+  view.draw = step;
   p.step = i; save();
   const st = view.state[i] ||= { tries: 0, solved: !s.ask, revealed: false, picked: [] };
   const bar = l.steps.map((_, k) => `<span class="${k < i ? "done" : k === i ? "cur" : ""}"></span>`).join("");
   app.innerHTML = `<div class="screen step">
-    <div class="top"><button class="x" id="x" aria-label="Close">✕</button><div class="bar">${bar}</div><button class="ask" id="ask">Ask</button></div>
-    ${s.title ? `<h2>${esc(s.title)}</h2>` : `<div style="height:14px"></div>`}
-    <div class="text">${esc(s.text)}</div>
+    <div class="top"><button class="x" id="x" aria-label="Close">✕</button><div class="bar">${bar}</div>${langButton(l)}<button class="ask" id="ask">Ask</button></div>
+    ${s.title ? `<h2>${M(s.title)}</h2>` : `<div style="height:14px"></div>`}
+    <div class="text">${M(s.text)}</div>
     ${visual(s.visual)}
-    ${s.ask ? `<div class="q">${esc(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${esc(c)}</span></button>`).join("")}</div><div id="fb"></div>` : ""}
+    ${s.ask ? `<div class="q">${M(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${M(c)}</span></button>`).join("")}</div><div id="fb"></div>` : ""}
     <div class="rate">${[["easy", "Too easy"], ["confusing", "Confusing"]].map(([k, t]) => `<button data-k="${k}" class="${(p.rated || {})[i] === k ? "on" : ""}" ${(p.rated || {})[i] ? "disabled" : ""}>${t}</button>`).join("")}</div>
   </div>
   <div class="dock"><button class="primary" id="next">${i + 1 === l.steps.length ? "Finish" : "Continue"}</button></div>`;
   $("#x").onclick = home;
-  $("#ask").onclick = () => askSheet(l, s);
+  wireLang(l);
+  $("#ask").onclick = () => askSheet(l, s, s !== orig && shown(l) !== l ? inEnglish(otherLang(l)) : "");
   $("#next").onclick = () => i + 1 === l.steps.length ? finish() : (view.i++, step(), scrollTo(0, 0));
   if (s.ask) {
     document.querySelectorAll(".choice").forEach(b => b.onclick = () => pick(+b.dataset.j));
@@ -774,7 +860,7 @@ function step() {
   }
   $("#next").disabled = !st.solved;
   document.querySelectorAll(".rate button").forEach(b => b.onclick = () => {
-    const kind = b.dataset.k, item = { lesson: l.title, step: s.title || s.ask || s.text.slice(0, 100), kind, at: Date.now() };
+    const kind = b.dataset.k, item = { lesson: l.title, step: orig.title || orig.ask || orig.text.slice(0, 100), kind, at: Date.now() };
     (p.rated ||= {})[i] = kind; save();
     N.feedback(JSON.stringify(item));
     localStorage.fbk = JSON.stringify(myFeedback().concat(item).slice(-20));
@@ -800,10 +886,10 @@ function step() {
     });
     const fb = $("#fb");
     if (st.solved) {
-      fb.innerHTML = `<div class="fb ok"><b>${st.revealed ? "Here's why" : st.tries === 1 ? "Right." : "That's it."}</b><p>${esc(s.reveal)}</p></div>`;
+      fb.innerHTML = `<div class="fb ok"><b>${st.revealed ? "Here's why" : st.tries === 1 ? "Right." : "That's it."}</b><p>${M(s.reveal)}</p></div>`;
       $("#next").disabled = false;
     } else if (st.tries) {
-      fb.innerHTML = `<div class="fb no"><b>Not quite.</b><p>${esc(s.hint)}</p><button class="more" id="show">Show me the answer</button></div>`;
+      fb.innerHTML = `<div class="fb no"><b>Not quite.</b><p>${M(s.hint)}</p><button class="more" id="show">Show me the answer</button></div>`;
       $("#show").onclick = () => { st.solved = true; st.revealed = true; p.answers[i] ||= "shown"; save(); paint(); };
     }
   }
@@ -811,27 +897,39 @@ function step() {
 
 function visual(v) {
   if (!v) return "";
-  const cap = v.caption ? `<div class="cap">${esc(v.caption)}</div>` : "";
+  const cap = v.caption ? `<div class="cap">${M(v.caption)}</div>` : "";
   if (v.type === "bars") {
     const max = Math.max(...v.values, 1e-9);
-    return `<div class="visual bars">${v.labels.map((t, k) => `<div class="row"><span>${esc(t)}</span><span class="track"><i style="width:${100 * v.values[k] / max}%"></i></span><span class="v">${+v.values[k].toPrecision(4)}${esc(v.unit || "")}</span></div>`).join("")}${cap}</div>`;
+    return `<div class="visual bars">${v.labels.map((t, k) => `<div class="row"><span>${M(t)}</span><span class="track"><i style="width:${100 * v.values[k] / max}%"></i></span><span class="v">${+v.values[k].toPrecision(4)}${esc(v.unit || "")}</span></div>`).join("")}${cap}</div>`;
   }
-  if (v.type === "flow") return `<div class="visual"><div class="flow">${v.items.map(t => `<div class="n">${esc(t)}</div>`).join(`<div class="a">↓</div>`)}</div>${cap}</div>`;
-  if (v.type === "code") return `<div class="visual code">${v.where ? `<div class="where${v.where === Lesson.NOT_EXACT ? " ex" : ""}">${esc(v.where)}</div>` : ""}<pre>${esc(v.code)}</pre>${cap}</div>`;
+  if (v.type === "flow") return `<div class="visual"><div class="flow">${v.items.map(t => `<div class="n">${M(t)}</div>`).join(`<div class="a">↓</div>`)}</div>${cap}</div>`;
+  if (v.type === "code") {
+    const tex = Tex.isLatex(v.code), pre = `<pre${tex ? " hidden" : ""}>${esc(v.code)}</pre>`;
+    const head = v.where || tex ? `<div class="where${v.where === Lesson.NOT_EXACT ? " ex" : ""}"><span>${esc(v.where || "")}</span>${tex ? `<button class="src">Source</button>` : ""}</div>` : "";
+    return `<div class="visual code">${head}${tex ? `<div class="tex">${Tex.page(v.code)}</div>` : ""}${pre}${cap}</div>`;
+  }
   return "";
 }
 
+// A LaTeX snippet shows its formulas; its source is one tap away.
+document.addEventListener("click", e => {
+  if (!e.target.matches?.(".src")) return;
+  const box = e.target.closest(".visual"), pre = box.querySelector("pre"), tex = box.querySelector(".tex");
+  pre.hidden = !pre.hidden; tex.hidden = !pre.hidden;
+  e.target.textContent = pre.hidden ? "Source" : "Formulas";
+});
+
 function finish() {
-  const { l } = view, p = P(l.id);
+  const { l } = view, p = P(l.id), t = shown(l);
   p.done = true; p.step = 0; localStorage.lastDone = Date.now();
   schedule(l); save(); nudge();
-  view = { name: "end" };
+  view = { name: "end", l, draw: finish };
   const todo = x => !P(x.id).done, after = (groupOf(l)?.lessons || []).find(todo) || lessons.find(x => kindOf(x) === kindOf(l) && todo(x));
   const g = groupOf(l), more = g && !l.source && g.left.length && !g.lessons.some(todo) ? g : null;
   const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
-  app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
-    ${l.recap ? `<div class="kicker">Putting it together</div>${prose(l.recap)}<p class="mute small">${first} of ${q} right on the first try</p>` : `<div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>`}
-    ${l.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${l.takeaways.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+  app.innerHTML = `<div class="screen step"><div class="top"><div style="flex:1"></div>${langButton(l)}</div><div class="kicker" style="margin-top:8px">Done</div><h1>${M(t.title)}</h1>
+    ${t.recap ? `<div class="kicker">Putting it together</div>${prose(t.recap)}<p class="mute small">${first} of ${q} right on the first try</p>` : `<div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>`}
+    ${t.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${t.takeaways.map(x => `<li>${M(x)}</li>`).join("")}</ul>` : ""}
     ${p.said ? `<button class="item go said" id="said"><div><div class="t2">What you said</div><div class="s">And what Gemini made of it</div></div></button>` : ""}
     <button class="ghost" id="tell" style="margin-top:22px">${p.said ? "Explain it again" : "Explain it in your own words"}</button>
     <div class="kicker">Want more?</div>
@@ -841,6 +939,7 @@ function finish() {
   </div><div class="dock"><button class="primary" id="h">${more ? "Next: " + esc(more.left[0].name) : after ? "Next lesson" : "Back to lessons"}</button></div>`;
   $("#h").onclick = more ? () => continueTopic(more) : after ? () => { open(after.id); scrollTo(0, 0); } : home;
   if (after || more) $("#back").onclick = home;
+  wireLang(l);
   $("#tell").onclick = () => tellSheet(l);
   if ($("#said")) $("#said").onclick = () => saidPage(l);
   $("#deeper").onclick = () => moreSheet(l, "deeper");
@@ -910,7 +1009,7 @@ function explained(p, text, manual) {
 function saidPage(l) {
   const s = P(l.id).said;
   view = { name: "said", l };
-  const part = (title, items, cls) => items.length ? `<div class="kicker">${title}</div><ul class="takeaways ${cls || ""}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const part = (title, items, cls) => items.length ? `<div class="kicker">${title}</div><ul class="takeaways ${cls || ""}">${items.map(x => `<li>${M(x)}</li>`).join("")}</ul>` : "";
   app.innerHTML = `<div class="screen"><button class="up" id="up">‹ Lessons</button><div class="kicker">${esc(l.title)}</div>
     <h1>${s.wrong.length ? "One thing to straighten out" : s.missing.length ? "Nearly there" : "You've got it"}</h1>
     ${part("You have", s.got)}${part("Not quite", s.wrong)}${part("Still missing", s.missing)}
@@ -976,30 +1075,33 @@ function review(queue) {
   show();
   function show() {
     if (n === queue.length) return end();
-    const { k, l, s } = queue[n];
+    const { k, l } = queue[n], s = shown(l).steps[+k.split(":")[1]], both = translationOf(l);
     let done = false;
     const bar = queue.map((_, j) => `<span class="${j < n ? "done" : j === n ? "cur" : ""}"></span>`).join("");
     app.innerHTML = `<div class="screen step">
-      <div class="top"><button class="x" id="x" aria-label="Close">✕</button><div class="bar">${bar}</div></div>
-      <div class="from">From “${esc(l.title)}”</div>
-      ${s.title ? `<h2>${esc(s.title)}</h2>` : ""}
-      <div class="q" style="margin-top:12px">${esc(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${esc(c)}</span></button>`).join("")}</div><div id="fb"></div>
+      <div class="top"><button class="x" id="x" aria-label="Close">✕</button><div class="bar">${bar}</div>${both ? langButton(l) : ""}</div>
+      <div class="from">From “${esc(shown(l).title)}”</div>
+      ${s.title ? `<h2>${M(s.title)}</h2>` : ""}
+      <div class="q" style="margin-top:12px">${M(s.ask)}</div><div id="choices">${s.choices.map((c, j) => `<button class="choice" data-j="${j}"><span class="k">${"ABC"[j]}</span><span>${M(c)}</span></button>`).join("")}</div><div id="fb"></div>
       <button class="linkish" id="ctx">Show the step this came from</button><div id="ctxbox"></div>
     </div>
     <div class="dock"><button class="primary" id="next" disabled>${n + 1 === queue.length ? "Finish" : "Next"}</button></div>`;
     $("#x").onclick = home;
-    $("#ctx").onclick = () => { $("#ctx").remove(); $("#ctxbox").innerHTML = `<div class="text" style="font-size:16px;margin-top:12px">${esc(s.text)}</div>${visual(s.visual)}`; };
+    view.draw = show;
+    if (both) wireLang(l);
+    $("#ctx").onclick = () => { $("#ctx").remove(); $("#ctxbox").innerHTML = `<div class="text" style="font-size:16px;margin-top:12px">${M(s.text)}</div>${visual(s.visual)}`; };
     $("#next").onclick = () => { n++; show(); scrollTo(0, 0); };
     document.querySelectorAll(".choice").forEach(b => b.onclick = () => {
       if (done) return;
       done = true;
+      if (both) $("#flip").disabled = true;   // switching now would ask it again
       const j = +b.dataset.j, ok = j === s.answer, r = progress._r[k];
       if (ok) right++;
       r.box = ok ? r.box + 1 : 0;
       r.due = r.box < DAYS.length ? Date.now() + DAYS[r.box] * DAY : 0;   // 0: learned for good
       save();
       document.querySelectorAll(".choice").forEach((c, x) => { c.disabled = true; c.classList.toggle("right", x === s.answer); c.classList.toggle("wrong", x === j && !ok); });
-      $("#fb").innerHTML = `<div class="fb ${ok ? "ok" : "no"}"><b>${ok ? "Still got it." : "This one comes back tomorrow."}</b><p>${esc(s.reveal)}</p></div>`;
+      $("#fb").innerHTML = `<div class="fb ${ok ? "ok" : "no"}"><b>${ok ? "Still got it." : "This one comes back tomorrow."}</b><p>${M(s.reveal)}</p></div>`;
       $("#fb").scrollIntoView({ behavior: "smooth", block: "nearest" });
       $("#next").disabled = false;
     });
@@ -1015,7 +1117,7 @@ function review(queue) {
 }
 
 /* ------------------------------------------------------------ ask gemini */
-function askSheet(l, s) {
+function askSheet(l, s, lang) {
   const d = document.createElement("div"); d.className = "sheet";
   d.innerHTML = `<div><h2 style="margin-top:0">What's unclear?</h2>
     <p class="mute small">Gemini gets this step as context, so you only need to say what you didn't get.</p>
@@ -1027,7 +1129,7 @@ function askSheet(l, s) {
     const q = $("#qq").value.trim() || "Can you explain this step another way, starting one step earlier?";
     const ctx = [`I'm working through a short lesson called "${l.title}". I'm on this step:`, s.title, s.text,
       s.ask ? "Question: " + s.ask + "\nOptions: " + s.choices.join(" / ") : ""].filter(Boolean).join("\n\n");
-    ask(`${ctx}\n\nMy question: ${q}\n\nExplain in plain language with one small concrete example. If it's about the quiz question, give me a hint rather than the answer unless I ask for it.`);
+    ask(`${ctx}\n\nMy question: ${q}\n\nExplain in plain language with one small concrete example. If it's about the quiz question, give me a hint rather than the answer unless I ask for it.${lang ? ` Answer in ${lang}.` : ""}`);
     d.remove();
   };
 }

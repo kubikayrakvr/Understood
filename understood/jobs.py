@@ -111,6 +111,8 @@ def accept(state, token: str, items: list) -> list[str]:
                                made_on="phone")
                 if item.get("series"):   # the topic it was made for, so the phone can group it
                     checked["series"] = re.sub(r"\s+", " ", str(item["series"])).strip()[:80]
+                if re.fullmatch(r"[a-z]{2,3}", str(item.get("lang") or "")):   # written in this language, not English
+                    checked["lang"] = item["lang"]
                 state.add_lesson(checked)
             saved.append(lid)
         if saved and rec:

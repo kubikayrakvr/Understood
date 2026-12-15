@@ -3,5 +3,6 @@ phone/gradlew text eol=lf
 *.bat text eol=crlf
 *.apk binary
 *.jar binary
+*.woff2 binary
 # Real Gemini replies, odd line endings included on purpose
 tests/fixtures/*.txt -text

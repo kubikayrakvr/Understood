@@ -75,6 +75,13 @@ you to tap it (the dotted pencil at the top right). Turn the reminder off by tap
 **Daily nudge (optional).** Pick the time you usually ride, and the phone sends one notification around then: only when
 a lesson or review is ready and you haven't learned yet that day. Ignore four in a row and it stops until you open the app.
 
+**When English gets in the way.** The button at the top of a lesson switches it to your language and back. The first time,
+Gemini translates the lesson; after that it switches right away, also offline. Your answers stay, and technical terms keep
+their English name in parentheses. The settings on the phone have the language, and a switch to get new lessons in it from
+the start. The app's own buttons stay in English, and so do lessons you make on the computer.
+
+**Formulas.** LaTeX is drawn as formulas, in sentences and in snippets from LaTeX files (tap Source to see the code).
+
 **Explain it in your own words.** At the end of a lesson, say the idea in a sentence or two (typed or dictated, in any
 language). Gemini tells you what you have, what's missing, and what's wrong.
 
@@ -99,6 +106,8 @@ tap it, and the browser downloads the new version for you to install.
   are removed before anything is sent to Gemini.
 
 ## For development
+
+Formulas are drawn by [KaTeX](https://katex.org) (MIT license), bundled in `phone/app/src/main/assets/katex`.
 
 - Tests: `python -m unittest tests.test_understood` (with Node.js installed, this also checks that the phone's
   copy of the reply checker, `phone/app/src/main/assets/lesson.js`, agrees with `understood/lesson.py`)

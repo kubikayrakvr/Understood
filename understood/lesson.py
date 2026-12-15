@@ -78,6 +78,7 @@ RECAP: the whole story tied together, after the last step (5-8 short sentences, 
 TAKEAWAY: one line to remember (2-4 of these, after the RECAP)
 TOPIC: an idea this leads to that I could learn next (max 60 characters; 3 different ones, after the last TAKEAWAY)
 
+A formula, only where the idea needs one: LaTeX between single dollar signs, like $x_{k+1} = a x_k$, with its symbols explained in words. Only in TEXT, ASK, RIGHT, WRONG, HINT, REVEAL, BRIEF, RECAP and TAKEAWAY. When CODE shows a LaTeX source, take a formula from its first line to its last, not cut in the middle.
 Put LESSON: at the start of each lesson. Write the whole reply inside one code block."""
 
 
@@ -186,9 +187,17 @@ _ALIAS = {"TITLE": "LESSON", "QUESTION": "ASK", "ANSWER": "RIGHT", "CHOICE": "WR
 
 
 def _unmark(s: str) -> str:
+    kept = []   # formulas keep their backslashes
+
+    def keep(m):
+        if not re.search(r"[\\^_=]", m.group(0)[2:-2] if m.group(0)[0] == "\\" else m.group(0)):
+            return m.group(0)
+        kept.append(re.sub(r"\\([_*])", r"\1", m.group(0)))
+        return f"\x01{len(kept) - 1}\x01"
+    s = re.sub(r"\$\$?[^$\n]+\$\$?|\\\(.+?\\\)|\\\[.+?\\\]", keep, s.replace("\x01", ""))
     s = re.sub(r"\\([\\`*_{}\[\]()#+\-.!>|=~])", r"\1", s)    # Gemini's Markdown escaping
     s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), s)
-    return s.strip()
+    return re.sub("\x01(\\d+)\x01", lambda m: kept[int(m.group(1))], s).strip()
 
 
 def _bars(v):

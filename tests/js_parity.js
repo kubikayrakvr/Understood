@@ -13,7 +13,19 @@ const marked = (input.marks || []).map(([body, req]) => { const m = L.parse(body
 const prompt = { LEARNER: L.LEARNER, METHOD: L.METHOD, FORMAT: L.FORMAT, who: [L.who(""), L.who(" I study\n biology ")], swapped: L.withAbout(L.topicRequest("UFOLLOW1", "x", { about: "I fly kites" }), "I study biology") };
 const said = L.parseExplained("```\nGOT: the bowl\n- **MISSING:** limits\nBETTER: So it rolls down.\n```");
 const noted = (input.noted || []).map(([req, keep]) => [L.agentNotes(req), L.trimNotes(req, keep), L.trimNotes(req, [])]);
-process.stdout.write(JSON.stringify({ said, noted, nothing: L.parseExplained("hello"), lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
+// The same lesson in another language: every line back where it belongs, bad ones left in the original.
+const T = L.texts(first), echo = f => T.map(([, t], i) => `T${i + 1}: ${f(t, T[i][0])}`).join("\n");
+const full = L.translated(first, L.parseTranslation(first, "```\n" + echo(t => "ü " + t) + "\n```")), at = T.findIndex(x => x[0] === "choice");
+const bad = L.parseTranslation(first, echo((t, k) => k === "choice" ? "same" : "ü " + t));
+const translation = { all: L.texts(full).every(([, t], i) => t === "ü " + T[i][1]), answers: full.steps.every((s, i) => s.answer === first.steps[i].answer),
+  alike: bad && bad[at], half: L.parseTranslation(first, echo(t => t).split("\n").slice(0, T.length / 2).join("\n")),
+  asked: T.every(([, t]) => L.translateRequest("UFOLLOW1", first, "Turkish").includes(t.replace(/\s+/g, " ").trim())),
+  last: L.withLanguage(L.topicRequest("UFOLLOW1", "x"), "Turkish").split("\n\n").slice(-2).map(x => x.split("\n")[0]) };
+const M = require("../phone/app/src/main/assets/math.js"), count = h => (h.match(/class="katex"/g) || []).length;
+const math = { inline: ["It costs $5 and $10", "$K_k$ and $f(y)$", "a < b", "C:\\Users\\pc", "$\\bad{x}$"].map(t => count(M.inline(t))), safe: M.inline("<img> $x_1$ <b>").includes("<img>"),
+  latex: ["\\item At $y^* = 0$: $f'(0) = a-k$.", "Let $f'(y) = a_1$.", "plt.title(r\"$\\alpha_1$\")", "x = 1\nprint(x)"].map(M.isLatex),
+  cut: [M.page("\\begin{align}\n a &= b \\label{eq:x} \\\\\n c &= d"), M.page("a &= b \\\\\n\\end{align}\nso \\textbf{it} holds")].map(h => [count(h), h.includes("<code>"), h.includes("label")]) };
+process.stdout.write(JSON.stringify({ translation, math, said, noted, nothing: L.parseExplained("hello"), lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
 function summary(l) {
   return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, story: [l.brief || null, l.recap || null], answer: [l.plan || null, l.known || null, l.covers || null], notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,
