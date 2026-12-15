@@ -58,6 +58,7 @@ REVEAL: why the right one is right and why the wrong one is tempting
 CALC: optional, when the choices are numbers: an arithmetic expression like 3*(8-2) that gives the right one
 (next STEP: ... and so on; a step may skip ASK/RIGHT/WRONG/HINT/REVEAL to just show something)
 TAKEAWAY: one line to remember (2-4 of these, after the last step)
+TOPIC: an idea this leads to that I could learn next (max 60 characters; 3 different ones, after the last TAKEAWAY)
 
 Put LESSON: at the start of each lesson. Write the whole reply inside one code block."""
 
@@ -73,8 +74,9 @@ def feedback_block(feedback: list[dict]) -> str:
             "skip what was too easy, go slower and more concrete where I was confused.\n" + "\n".join(lines))
 
 
-def request(token: str, sources: list[tuple[str, str, str]], covered: list[str], feedback: list | None = None) -> str:
-    """sources: (label, what changed, numbered excerpt) per file."""
+def request(token: str, sources: list[tuple[str, str, str]], covered: list[str], feedback: list | None = None,
+            older: bool = False) -> str:
+    """sources: (label, what changed, numbered excerpt) per file. older: code I have but never studied."""
     many = len(sources) > 1
     parts = [
         f"Put {token} alone on the first line and END-{token} alone on the last line. "
@@ -83,7 +85,9 @@ def request(token: str, sources: list[tuple[str, str, str]], covered: list[str],
         METHOD,
         ("HOW MANY LESSONS\nThese are the files I changed recently. Find the ideas worth understanding across "
          "them and write one lesson per distinct idea: 1 to 3 lessons. If the changes share one idea, write one "
-         "lesson. Skip trivial changes.") if many else "Write one lesson.",
+         "lesson. Skip trivial changes.") if many else
+        ("This is code I've had for a while and never really studied. Find the ideas in it most worth understanding."
+         if older else "Write one lesson."),
         FORMAT,
     ]
     if covered:
@@ -94,6 +98,12 @@ def request(token: str, sources: list[tuple[str, str, str]], covered: list[str],
     for label, note, src in sources:
         head = f"FILE {label}" + (f" ({note})" if note else "")
         parts.append(f"{head}, numbered lines, some lines removed for privacy\n<source>\n{src}\n</source>")
+    if older:   # last, because Gemini thins a series out to one step per lesson unless the size is the final word
+        parts.append("HOW MUCH TO WRITE\nWrite exactly 2 lessons on the two ideas most worth understanding here, in the "
+                     "order I should take them. Every lesson is a full one with 7 to 10 STEP blocks (STEP, TEXT, ASK, "
+                     "RIGHT, WRONG, HINT, REVEAL), then its TAKEAWAY and TOPIC lines. So your reply has at least 14 STEP: "
+                     "lines in all. My app rejects any lesson with fewer than 6 steps, so write each one out in full "
+                     "before starting the next.")
     return "\n\n".join(parts)
 
 
@@ -132,7 +142,7 @@ def looks_like_reply(clip: str) -> bool:
 
 
 _KEYS = ("LESSON", "SUMMARY", "STEP", "TEXT", "FLOW", "BARS", "CODE", "CAPTION", "ASK", "RIGHT", "WRONG",
-         "HINT", "REVEAL", "CALC", "TAKEAWAY", "ANSWER", "CHOICE", "TITLE", "QUESTION")
+         "HINT", "REVEAL", "CALC", "TAKEAWAY", "TOPIC", "ANSWER", "CHOICE", "TITLE", "QUESTION")
 _LINE = re.compile(r"^\s*(?:[-*•>]\s+|\d+[.)]\s+)?(?:\*\*|__)?\s*(" + "|".join(_KEYS) +
                    r")\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s?(.*)$", re.I)
 _ALIAS = {"TITLE": "LESSON", "QUESTION": "ASK", "ANSWER": "RIGHT", "CHOICE": "WRONG"}
@@ -173,7 +183,7 @@ def parse_text(body: str) -> list[dict]:
 
     def new_lesson(title):
         nonlocal les, step
-        les = {"title": title, "summary": "", "steps": [], "takeaways": []}
+        les = {"title": title, "summary": "", "steps": [], "takeaways": [], "topics": []}
         step = None
         lessons.append(les)
 
@@ -204,6 +214,10 @@ def parse_text(body: str) -> list[dict]:
         if key == "TAKEAWAY":
             if les is not None and val:
                 les["takeaways"].append(val)
+            continue
+        if key == "TOPIC":
+            if les is not None and val:
+                les["topics"].append(val)
             continue
         if key == "STEP" or step is None or (key == "TEXT" and step.get("text")):
             new_step(val if key == "STEP" else "")
@@ -383,8 +397,9 @@ def check(raw_obj, balance: bool = True) -> tuple[dict | None, list[str]]:
         return None, problems
     quality = _quality(steps)
     takeaways = [t.strip() for t in (o.get("takeaways") or []) if _s(t, 200)][:5]
+    topics = [t.strip() for t in (o.get("topics") or []) if _s(t, 90)][:3]
     lesson = {"title": title.strip(), "summary": o["summary"].strip() if _s(o.get("summary"), 240) else "",
-              "steps": steps, "takeaways": takeaways, "notes": notes + problems, "quality": quality}
+              "steps": steps, "takeaways": takeaways, "topics": topics, "notes": notes + problems, "quality": quality}
     if balance:
         _balance(lesson)
     return lesson, problems
@@ -443,9 +458,10 @@ def _balance(lesson):
             s["answer"] = s["choices"].index(right)
 
 
-def finish(lesson: dict, source_label: str) -> dict:
+def finish(lesson: dict, source_label: str, position: int = 0) -> dict:
+    """position: place in its series. Lists show the newest first, so later lessons get slightly older times."""
     lesson["id"] = hashlib.sha256((lesson["title"] + str(time.time())).encode()).hexdigest()[:12]
-    lesson["created"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    lesson["created"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - position))
     lesson["source"] = source_label
     lesson.pop("quality", None)
     return lesson

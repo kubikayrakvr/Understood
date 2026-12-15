@@ -10,9 +10,9 @@ const extracts = input.extracts.map(([clip, tok]) => [L.extract(clip, tok), L.lo
 const first = input.bodies.map(b => L.parse(b).made).find(m => m.length)[0];
 const followup = ["deeper", "again"].map(k => L.followupRequest("UFOLLOW1", first, k, { struggled: [1], note: "the timing part", covered: ["Polling"] }));
 const prompt = { LEARNER: L.LEARNER, METHOD: L.METHOD, FORMAT: L.FORMAT };
-process.stdout.write(JSON.stringify({ lessons, exprs, extracts, prompt, followup }));
+process.stdout.write(JSON.stringify({ lessons, exprs, extracts, prompt, followup, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
 function summary(l) {
-  return { title: l.title, summary: l.summary, takeaways: l.takeaways, notes: l.notes, quality: l.quality,
+  return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,
       choices: s.choices ? [...s.choices].sort() : null, right: s.choices ? s.choices[s.answer] : null,
       hint: s.hint || null, reveal: s.reveal || null })) };

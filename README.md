@@ -37,6 +37,13 @@ one round to improve it, or you can keep it as it is.
 what you want to understand. **Not interested in this code** skips it until it changes again. While learning,
 **Too easy** / **Confusing** under a step tells future requests how to pitch the next lessons.
 
+**No new code?** The phone's **Keep learning** card suggests up to three things: ideas your finished lessons lead
+to, code you've had for a while but never studied, or any topic you type. One trip to Gemini brings back a
+short series, taken in order. Topics work without the computer.
+
+**Chat history.** Gemini can't be opened straight into a temporary chat by another app, so Understood reminds
+you to tap it (the dotted pencil at the top right). Turn the reminder off by tapping the status line on the phone.
+
 **Reviews.** Questions from finished lessons come back after 1, 3, 7, 16 and 35 days (a miss starts over).
 When some are due, a **Review** card shows up at the top: up to 5 questions, about a minute.
 

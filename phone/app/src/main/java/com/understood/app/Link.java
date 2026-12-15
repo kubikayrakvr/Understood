@@ -87,6 +87,26 @@ final class Link {
         return out.toString();
     }
 
+    /** Requests on older code, for when nothing has changed: [{token, files, request, pc, pcName}]. */
+    String exploreJson() {
+        JSONArray out = new JSONArray(), pcs = computers();
+        JSONObject all = explore();
+        for (int i = 0; i < pcs.length(); i++) {
+            JSONObject pc = pcs.optJSONObject(i);
+            JSONArray list = pc == null ? null : all.optJSONArray(pc.optString("id"));
+            for (int k = 0; list != null && k < list.length(); k++) {
+                try { out.put(new JSONObject(list.getJSONObject(k).toString()).put("pc", pc.optString("id")).put("pcName", pc.optString("name"))); }
+                catch (JSONException ignored) { }
+            }
+        }
+        return out.toString();
+    }
+
+    private JSONObject explore() {
+        try { return new JSONObject(prefs.getString("explore", "{}")); }
+        catch (JSONException e) { return new JSONObject(); }
+    }
+
     /** A request this phone hasn't announced yet ("main.asm and 2 more"), or null. */
     String takeNewJobNotice() {
         JSONObject all = jobs();
@@ -132,7 +152,9 @@ final class Link {
             saveComputers(keep);
             JSONObject jobs = jobs();
             jobs.remove(pcId);
-            prefs.edit().putString("jobs", jobs.toString()).apply();
+            JSONObject older = explore();
+            older.remove(pcId);
+            prefs.edit().putString("jobs", jobs.toString()).putString("explore", older.toString()).apply();
         }
     }
 
@@ -421,7 +443,9 @@ final class Link {
                     for (int k = 0; job != null && k < skipping.length(); k++)
                         if (job.optString("token").equals(skipping.optString(k))) job = null;   // not told yet
                     if (job != null) jobs.put(pc.optString("id"), job); else jobs.remove(pc.optString("id"));
-                    prefs.edit().putString("jobs", jobs.toString()).apply();
+                    JSONArray older = r.optJSONArray("explore");
+                    prefs.edit().putString("jobs", jobs.toString()).putString("explore",
+                            explore().put(pc.optString("id"), older == null ? new JSONArray() : older).toString()).apply();
                     JSONArray ls = r.getJSONArray("lessons");
                     java.util.Set<String> ids = new java.util.HashSet<>();
                     listed.put(pc.optString("id"), ids);

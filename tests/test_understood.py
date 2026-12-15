@@ -146,11 +146,12 @@ class TextFormatTests(unittest.TestCase):
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
-REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTEST5678", "gemini_calc_words.txt": "U843799E7"}
+REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTEST5678", "gemini_calc_words.txt": "U843799E7",
+                "gemini_series.txt": "U70B1C001"}
 
 
 def py_summary(l):
-    return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "notes": l["notes"],
+    return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "topics": l["topics"], "notes": l["notes"],
             "quality": l["quality"],
             "steps": [{"title": s["title"], "text": s["text"], "visual": s.get("visual"), "ask": s.get("ask"),
                        "choices": sorted(s["choices"]) if "choices" in s else None,
@@ -168,6 +169,14 @@ class RealReplyTests(unittest.TestCase):
             self.assertEqual(probs, [], name)
             counts[name] = len(made)
         self.assertEqual(counts["gemini_two_lessons.txt"], 2)
+        self.assertEqual(counts["gemini_series.txt"], 3)
+
+    def test_series_keeps_its_order_and_brings_topics(self):
+        made, _ = lesson.parse(lesson.extract((FIXTURES / "gemini_series.txt").read_text(encoding="utf8"), "U70B1C001"))
+        self.assertTrue(all(len(l["topics"]) == 3 and len(l["steps"]) >= 6 for l in made))
+        done = [lesson.finish(l, "", i) for i, l in enumerate(made)]
+        self.assertEqual([l["title"] for l in sorted(done, key=lambda l: l["created"], reverse=True)],
+                         [l["title"] for l in done])
 
 
 @unittest.skipUnless(shutil.which("node"), "Node.js isn't installed")
@@ -215,6 +224,9 @@ class PhoneParityTests(unittest.TestCase):
                 self.assertAlmostEqual(got, want, msg=e)
         # The phone writes its own follow-up requests with the same teaching instructions.
         self.assertEqual(js["prompt"], {"LEARNER": lesson.LEARNER, "METHOD": lesson.METHOD, "FORMAT": lesson.FORMAT})
+        self.assertIsNone(lesson.extract(js["topic"], "UFOLLOW1"))
+        self.assertFalse(lesson.looks_like_reply(js["topic"]))
+        self.assertIn("Kalman filters", js["topic"])
         for req in js["followup"]:
             self.assertIsNone(lesson.extract(req, "UFOLLOW1"))      # never mistaken for Gemini's reply
             self.assertFalse(lesson.looks_like_reply(req))
@@ -386,6 +398,26 @@ class PhoneLinkTests(unittest.TestCase):
         self.assertTrue(self.http("POST", "/skip", token=tok, body={"token": r["job"]["token"]})[1]["ok"])
         self.assertIsNone(self.http("GET", "/lessons", token=tok)[1]["job"])
         self.assertIn(str(ws / "isr.c"), self.state.d["taught"])
+        self.state.d["folders"] = []
+
+    def test_older_code_is_offered_until_taught(self):
+        ws = Path(self.tmp.name, "old")
+        (ws / "copy").mkdir(parents=True, exist_ok=True)
+        body = "\n".join(f"gain_{i} = error * {i}" for i in range(60))
+        for rel in ("pid.py", "copy/pid.py", "test_pid.py"):
+            (ws / rel).write_text(body)
+            os.utime(ws / rel, (time.time() - 200 * 86400,) * 2)
+        self.state.d["folders"] = [str(ws)]
+        tok = self.http("POST", "/pair", body={"device": "Curious Phone"})[1]["token"]
+        _, r = self.http("GET", "/lessons", token=tok)
+        self.assertIsNone(r["job"])                       # nothing changed lately...
+        self.assertEqual(len(r["explore"]), 1)            # ...but one old file; its copy and the test don't count
+        offer = r["explore"][0]
+        self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [offer])   # stable
+        (made,), _ = lesson.parse(text_lesson("Why errors fade"))
+        self.http("POST", "/made", token=tok, body={"token": offer["token"], "lessons": [lesson.finish(made, "old/pid.py")]})
+        self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [])
+        self.state.remove_lesson(made["id"])
         self.state.d["folders"] = []
 
     def test_phone_removes_a_lesson(self):

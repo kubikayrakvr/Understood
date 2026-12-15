@@ -1,0 +1,212 @@
+```
+U70B1C001
+LESSON: Reusing past work instead of starting over each step
+SUMMARY: You will see how saving past token calculations speeds up step-by-step generation without changing the output.
+STEP: Why repeat work that already finished?
+TEXT: You are reading a long report out loud and writing a summary word by word. After writing word 10, you start writing word 11. Starting over from word 1 every time would take forever.
+ASK: What is the fastest way to prepare for word 11?
+RIGHT: Keep your notes from words 1 to 10 and only process word 11
+WRONG: Re-read words 1 to 10 out loud before writing word 11
+HINT: Words 1 to 10 have already been decided and written down.
+REVEAL: Keeping prior work lets you focus on the new item. Re-reading is tempting because it feels thorough, yet earlier words do not change when you append word 11.
+STEP: How does a model generate one token at a time?
+TEXT: A language model predicts the next token from all tokens seen so far. Once it picks token 11, token 11 becomes part of the history for token 12. Doing the exact same math on old tokens on every step wastes compute.
+FLOW: Tokens 1..10 -> Model -> Token 11 -> Append -> Tokens 1..11
+CAPTION: Each new token joins the history for the next step
+ASK: Which tokens have new representations at step 11?
+RIGHT: Only token 11 is brand new in the sequence
+WRONG: All tokens from 1 to 11 become brand new
+HINT: Tokens 1 to 10 were already passed through the model earlier.
+REVEAL: Only token 11 is newly added at this step. Thinking all tokens become new is tempting because the full list looks different once token 11 is tacked onto the end.
+STEP: How much work does recomputing take over 4 steps?
+TEXT: Suppose processing 1 token takes 1 unit of work. Without saving past work, step 1 does 1 unit, step 2 does 2 units, step 3 does 3 units, and step 4 does 4 units.
+BARS: Step 1 = 1; Step 2 = 2; Step 3 = 3; Step 4 = 4
+CAPTION: Work per step grows linearly without saved state
+ASK: How many total units of work happen across all 4 steps?
+RIGHT: 10
+WRONG: 4
+HINT: Add up the work done in step 1, step 2, step 3, and step 4.
+REVEAL: Adding 1 + 2 + 3 + 4 gives 10 total units of work. Answering 4 is tempting because each step only adds one new token to the prompt.
+CALC: 1+2+3+4
+STEP: What changes if we save each token's work once?
+TEXT: Imagine each token only needs its internal state computed once when it first arrives. At step 2, token 1's state is already stored in memory. Only token 2 needs fresh computation.
+ASK: How many units of work happen at step 3 if states are saved?
+RIGHT: 1
+WRONG: 3
+HINT: Three tokens exist at step 3, but two of them were already computed.
+REVEAL: Only the single new token at step 3 needs fresh computation, which takes 1 unit. Choosing 3 is tempting because three tokens are involved in the step.
+CALC: 1
+STEP: What is the catch with saving everything?
+TEXT: Saving past states makes each step faster, but those saved states sit in memory while generation runs. Longer responses mean more saved states sitting there at once.
+ASK: What resource grows as you cache more past steps?
+RIGHT: Memory usage
+WRONG: Number of future tokens
+HINT: Where do saved values live while the model keeps running?
+REVEAL: Saved states take up memory space as the sequence gets longer. Picking number of future tokens is tempting because longer sequences feel like more work ahead, yet memory is the physical cost being accumulated.
+STEP: When does saving past work stop being a free win?
+TEXT: Suppose a robot controller runs a small planner on an embedded chip with tight RAM. If history grows without limit, saved states can crowd out other tasks or hit memory limits.
+ASK: What problem can happen if saved history grows unchecked?
+RIGHT: Memory fills up and slows or halts the system
+WRONG: The math stops giving the same tokens
+HINT: Think about what happens when a fixed bucket gets too full.
+REVEAL: Unbounded saved history can exhaust available memory, causing eviction, swaps, or out-of-memory errors. Thinking the math changes is tempting because caching sounds like a shortcut, yet exact caching keeps the same math.
+STEP: Where does this show up in robotics and ML?
+TEXT: A mobile robot tracks landmarks over a long corridor run. Re-running full feature extraction on every past frame from the start of the hallway would waste cycles every second.
+ASK: How does a robotics pipeline use this same idea?
+RIGHT: Reuse stored estimates from earlier frames and update with new data
+WRONG: Throw away past frames and guess from the last image alone
+HINT: Look for the option that keeps earlier progress without redoing everything.
+REVEAL: Reusing stored state from prior steps and updating with new observations avoids repeating old work. Throwing away past frames is tempting for speed, but it loses helpful context.
+STEP: Does caching change which token the model picks?
+TEXT: In standard causal decoding, earlier tokens do not look ahead at future tokens. Their computed representations stay the same whether you recompute them or read them back.
+ASK: What is the main payoff of caching past work in generation?
+RIGHT: Faster step time for the exact same output
+WRONG: Higher accuracy than recomputing every token
+HINT: Caching is an efficiency technique, not a change to model weights.
+REVEAL: Caching speeds up generation while producing the same results as full recomputation. Claiming higher accuracy is tempting because faster systems often feel smarter, but caching does not add new information.
+TAKEAWAY: Recomputing past tokens on every step turns short additions into quadratic work.
+TAKEAWAY: Saving prior token states trades memory space for faster step-by-step speed.
+TAKEAWAY: Exact caching speeds up decoding without changing the underlying model math.
+TOPIC: How keys and values represent past tokens
+TOPIC: Why memory usage grows with context length
+TOPIC: How batched requests share or separate cached states
+
+LESSON: Why keys and values are the saved states
+SUMMARY: You will understand why attention saves two vectors per past token instead of recomputing them.
+STEP: Why split a lookup into two parts?
+TEXT: You keep a phone book with names on the left and phone numbers on the right. When you need someone's number, you match the name first and then read out the number beside it.
+ASK: What role does the name play in that lookup?
+RIGHT: It helps find the matching entry
+WRONG: It stores the phone number itself
+HINT: Think about how you locate the right row before reading the value.
+REVEAL: The name acts as a label to match against what you are looking for. Saying it stores the number is tempting because both live in the same row, yet the number is the payload.
+STEP: How does attention use queries, keys, and values?
+TEXT: In self-attention, the current token forms a query to check against earlier tokens. Each earlier token offers a key to match the query and a value to pass along information.
+FLOW: Current Query -> Match Past Keys -> Weigh Past Values -> Output
+CAPTION: Keys guide matching while values supply content
+ASK: Which pair is compared to decide how much attention to pay?
+RIGHT: Current query and past keys
+WRONG: Past keys and past values
+HINT: The new token is asking for relevant context from earlier tokens.
+REVEAL: Attention compares the new token's query against past keys to get weights, then blends past values. Comparing keys with values is tempting because both belong to past tokens, but matching happens against the query.
+STEP: Why keep past keys and values as the sequence grows?
+TEXT: At step 5, token 5 needs to attend to tokens 1 through 4. Tokens 1 through 4 already produced their own keys and values back when they were processed.
+ASK: What can token 5 reuse from tokens 1 through 4?
+RIGHT: Their already-computed keys and values
+WRONG: Token 5's own query vector
+HINT: Tokens 1 through 4 already created their side of the attention table earlier.
+REVEAL: Token 5 reuses the keys and values already computed for tokens 1 through 4. Picking token 5's query is tempting because query is the active term at step 5, but queries belong to the current token.
+STEP: What happens at step 6 when token 5 is now in the past?
+TEXT: Token 5 has now been processed and chosen. Next, token 6 arrives to predict the following token.
+ASK: What must happen to token 5's key and value before token 6 runs?
+RIGHT: Append token 5's key and value to the saved history
+WRONG: Delete token 1's key and value to make room
+HINT: Token 5 is now part of the past context for token 6.
+REVEAL: Token 5's key and value are added to the saved store so token 6 can attend to them too. Deleting token 1 is tempting if you worry about size, but causal attention still needs token 1 unless a window rule drops it.
+STEP: How much new key-value work happens at step t?
+TEXT: Suppose each single token produces 1 key vector and 1 value vector when it is processed. At step t, one new token arrives after t-1 prior tokens.
+ASK: How many new token key-value pairs are created at step t?
+RIGHT: 1
+WRONG: t
+HINT: Count only the single token that just arrived at step t.
+REVEAL: Only the newly arriving token produces a new key-value pair at step t, which is 1. Answering t is tempting because the total sequence length at step t is t.
+CALC: 1
+STEP: Why don't earlier tokens' keys and values change?
+TEXT: In causal language modeling, token 2 only sees tokens 1 and 2 when its key and value are made. Later tokens do not go backward and rewrite token 2's past state.
+ASK: Why is it safe to reuse token 2's key and value at step 10?
+RIGHT: Causal masking kept future tokens from affecting token 2
+WRONG: Token 2 gets re-averaged with token 10 at every step
+HINT: Remember that earlier tokens cannot see tokens that have not appeared yet.
+REVEAL: Because causal attention only looks backward, token 2's key and value do not depend on token 10. Thinking they get re-averaged is tempting because attention mixes tokens, yet each token's K and V are fixed once computed.
+STEP: Where does this show up in robotics or ML?
+TEXT: A sensor fusion filter keeps a summary state of past wheel and IMU readings. When a new lidar scan arrives, it queries past state summaries instead of replaying every past sensor tick from zero.
+ASK: What is the parallel to keys and values in that filter?
+RIGHT: Stored past summaries matched against new incoming data
+WRONG: Raw unstored sensor streams re-simulated from time zero
+HINT: Look for what is kept ready for lookup when new data arrives.
+REVEAL: Keeping compact past state summaries ready for lookup matches the role of cached keys and values. Replaying from zero is tempting when imagining full certainty, but it repeats old work.
+STEP: What is the name for storing past keys and values?
+TEXT: Instead of recomputing keys and values for all prior tokens on every decode step, systems keep them in a cache during generation.
+ASK: What is this mechanism called in LLM serving?
+RIGHT: KV caching
+WRONG: Token pruning
+HINT: Look at the two letters that stand for the saved attention vectors.
+REVEAL: Storing past keys and values across generation steps is called KV caching. Token pruning is tempting as an ML term, but pruning removes tokens rather than saving their K and V states.
+TAKEAWAY: KV caching stores keys and values for past tokens so new tokens do not recompute them.
+TAKEAWAY: Each decode step builds a query for the new token and attends to saved K and V entries.
+TAKEAWAY: Causal structure lets past K and V entries stay fixed once computed.
+TOPIC: Memory footprint of the KV cache as context grows
+TOPIC: Prefill versus decode stages in LLM inference
+TOPIC: How KV cache size affects batching and throughput
+
+LESSON: Why KV cache memory can bottleneck long context
+SUMMARY: You will see how KV cache size scales with sequence length, layers, and batch size, and why that creates a memory limit.
+STEP: Why does a growing table eventually squeeze a desk?
+TEXT: Suppose you lay out one index card per page you read on a small table. At 10 pages there is plenty of room, but at 500 pages cards spill off the edge.
+ASK: What causes the table to run out of space?
+RIGHT: More items piling up on a fixed surface
+WRONG: The cards becoming heavier over time
+HINT: Focus on how many cards are placed on the table as reading continues.
+REVEAL: Adding more cards over time fills up the finite surface area. Blaming card weight is tempting because heavy stacks feel cumbersome, yet space on the table is what runs out.
+STEP: How does KV cache size scale with sequence length?
+TEXT: Each additional token in the context adds another key and value entry to the cache. A prompt of 200 tokens needs twice as many token slots as a prompt of 100 tokens.
+BARS: 100 tokens = 100; 200 tokens = 200; 400 tokens = 400
+CAPTION: Relative token slots needed as context length doubles
+ASK: If context length goes from 200 to 400 tokens, what happens to KV cache slots?
+RIGHT: They double to 400 slots
+WRONG: They stay at 200 slots
+HINT: Each token in the sequence occupies its own slot in the cache.
+REVEAL: Doubling the token count from 200 to 400 doubles the number of cached token slots to 400. Saying it stays at 200 is tempting if you think only the new tokens matter, but all 400 tokens must stay in context.
+CALC: 200*2
+STEP: What other factors multiply KV cache memory?
+TEXT: A transformer has multiple layers, and attention often uses multiple heads or dimensions. Every layer keeps its own cached keys and values for every token in the sequence.
+ASK: Why does a deeper model use more KV cache for the same prompt?
+RIGHT: Each layer stores its own K and V for the tokens
+WRONG: Deeper models compress all layers into one vector
+HINT: Think about how many layers hold cached states for each token.
+REVEAL: Every layer maintains its own K and V cache across the sequence, so more layers multiply memory. Claiming layers compress into one vector is tempting because final outputs are combined, but per-layer states remain separate.
+STEP: What happens when you serve multiple requests at once?
+TEXT: Suppose a server handles 8 independent conversations at the same time. Each conversation has its own token history and its own KV cache entries.
+ASK: How does batching 8 requests affect total KV cache memory?
+RIGHT: It multiplies the per-sequence cache by 8
+WRONG: It uses the same KV cache as 1 request
+HINT: Different conversations have different histories and cannot share one sequence slot.
+REVEAL: Eight separate sequences each need their own cached keys and values, multiplying memory by 8. Thinking it equals 1 request is tempting because the model weights themselves are shared across the batch.
+STEP: How much KV cache does 4 sequences of 128 tokens need?
+TEXT: Suppose 1 token in 1 sequence uses 2 memory units across the model. We have 4 sequences in a batch, each with 128 tokens.
+ASK: How many total memory units do the KV caches take?
+RIGHT: 1024
+WRONG: 256
+HINT: Multiply sequences by tokens per sequence, then multiply by 2 units per token.
+REVEAL: Four sequences times 128 tokens gives 512 tokens, and 512 times 2 units per token equals 1024. Answering 256 is tempting if you only compute 128 times 2 for a single sequence.
+CALC: 4*128*2
+STEP: Why does KV cache size limit how many requests fit?
+TEXT: GPU memory must hold the model weights, active working buffers, and the KV cache for every active sequence. If the KV cache grows large, fewer concurrent sequences fit in memory.
+ASK: What trade-off does an inference engine face with KV cache?
+RIGHT: More context or concurrency versus available memory
+WRONG: Faster math versus lower accuracy on every token
+HINT: Remember that memory capacity is a hard ceiling on the hardware.
+REVEAL: Longer contexts and larger batches demand more memory, forcing a trade-off against hardware limits. Choosing speed versus accuracy is tempting because that is a familiar ML trade-off, but KV caching is mainly a memory-versus-throughput constraint.
+STEP: Where does this appear in robotics or ML?
+TEXT: Suppose a robot logs a sliding window of recent camera and IMU states so onboard memory stays bounded. Keeping every frame since boot would eventually exhaust onboard RAM during a long shift.
+ASK: Why do bounded buffers show up in long-running systems?
+RIGHT: They cap memory growth over long runs
+WRONG: They make sensors sample faster than hardware allows
+HINT: Think about what happens when a system runs for hours instead of seconds.
+REVEAL: Bounded buffers keep memory predictable over long runs so systems do not run out of RAM. Claiming sensors sample faster is tempting because fast loops sound good, but sensor rate comes from hardware timing.
+STEP: How do systems keep KV cache manageable in practice?
+TEXT: Engineers watch KV cache growth closely when picking max context length and batch size. If memory gets tight, systems may limit sequence length, evict or compress old entries, or serve fewer requests at once.
+ASK: What is the core takeaway about KV cache and speed?
+RIGHT: It speeds up decoding until memory limits constrain scale
+WRONG: It eliminates memory costs as sequences get longer
+HINT: Contrast per-step speed with total memory required over time.
+REVEAL: KV caching speeds up token generation, but its memory grows with sequence count and length until RAM limits scale. Saying it eliminates memory costs is tempting because it saves compute, yet memory is the exact cost it incurs.
+TAKEAWAY: KV cache size scales with token count, model layers, and active sequences.
+TAKEAWAY: High memory use from large KV caches can cap batch size or context length.
+TAKEAWAY: Balancing KV cache memory against compute is central to fast LLM serving.
+TOPIC: Grouped-query attention and reducing KV cache size
+TOPIC: Paged attention and non-contiguous KV blocks
+TOPIC: Prefill latency versus decode latency in LLMs
+END-U70B1C001
+
+```

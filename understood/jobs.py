@@ -44,6 +44,31 @@ def current(state) -> dict | None:
         return public(rec)
 
 
+def explore(state) -> list[dict]:
+    """Requests on older code I never studied, for when nothing has changed. One file each."""
+    with state.lock:
+        before, now, out = state.d.get("explore") or {}, {}, []
+        for c in changes.older(state.d["folders"], state.d["taught"]):
+            old = before.get(c.path) or {}
+            rec = _load(state, old.get("token", "")) if old.get("digest") == c.file.digest else None
+            if not rec:
+                parts = changes.bundle([c])
+                if not parts:
+                    continue
+                token = "U" + secrets.token_hex(4).upper()
+                rec = {"token": token, "created": time.time(), "files": [c.label],
+                       "request": lesson.request(token, [(c.label, "", parts[0][2])], state.d["concepts"],
+                                                  state.d["feedback"], older=True),
+                       "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]}}}
+                (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+            now[c.path] = {"token": rec["token"], "digest": c.file.digest}
+            out.append(public(rec))
+        if now != before:
+            state.d["explore"] = now
+            state.save()
+        return out
+
+
 def public(rec: dict) -> dict:
     return {k: rec[k] for k in ("token", "files", "request", "created")}
 

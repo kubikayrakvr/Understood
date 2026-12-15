@@ -272,7 +272,8 @@ class App:
                 self.text("·  " + p, MUTE, 9)
         else:
             self.big("The request is on your clipboard.")
-            self.text("1.  In Gemini, paste it (Ctrl+V) and send.\n\n"
+            self.text("1.  In Gemini, click Temporary chat (beside New chat) to keep this out of your chat history. "
+                      "Then paste (Ctrl+V) and send.\n\n"
                       "2.  When Gemini has finished, click the copy button under its reply.\n\n"
                       "That's it. I'll pick it up from the clipboard.", INK, 11)
         tk.Label(self.body, text="Waiting for Gemini's reply…", font=font(9, "italic"), bg=PAPER, fg=TEAL
@@ -422,7 +423,7 @@ class App:
     def _keep(self, made, problems):
         self.fallback = None
         source = ", ".join(sorted({c.label for c in self.cands}))[:200]
-        made = [lesson.finish(l, source) for l in made]
+        made = [lesson.finish(l, source, i) for i, l in enumerate(made)]
         for l in made:
             self.s.add_lesson(l)
         for c in self.cands:

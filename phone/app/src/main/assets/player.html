@@ -65,6 +65,13 @@ p { margin: 0 0 14px; }
 .review { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--card); border-radius: 16px; padding: 16px 18px; box-shadow: 0 1px 3px #0001; }
 .review .n { font: 400 30px var(--serif); color: var(--teal); min-width: 1.2em; text-align: center; }
 .review .s { font-size: 13px; color: var(--mute); }
+.topic { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px 0; border-bottom: 1px solid var(--line); font: 18px/1.3 var(--serif); }
+.topic .s { display: block; font: 13px var(--sans); color: var(--mute); margin-top: 2px; overflow-wrap: anywhere; }
+.topic::after { content: "›"; margin-left: auto; color: var(--teal); font-size: 22px; }
+.own { display: flex; gap: 10px; margin-top: 16px; } .make .own input, .sheet .own input { flex: 1; min-width: 0; margin: 0; }
+.own button { flex: none; width: auto; padding: 12px 18px; font-size: 15px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; margin-top: 20px; font-size: 15px; }
+.opt input { width: 20px !important; height: 20px; flex: none; margin: 2px 0 0; accent-color: var(--teal); }
 .update { display: block; width: 100%; text-align: left; margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--tint); color: var(--teal); font-size: 14px; }
 .update b { float: right; }
 
@@ -144,7 +151,7 @@ const N = window.Android || {
   saveProgress: s => localStorage.p = s, status: () => JSON.stringify({ computers: [], syncing: false }),
   sync: () => setTimeout(() => window.onSynced(JSON.stringify({ added: [], error: "Not on a phone" })), 300),
   discover: () => setTimeout(() => window.onDiscovered("[]"), 800), pair: () => {}, pairAddress: () => {},
-  ask: t => console.log(t), jobs: () => JSON.stringify(window.DEMO_JOBS || []),
+  ask: t => console.log(t), say: () => {}, explore: () => JSON.stringify(window.DEMO_OLD || []), jobs: () => JSON.stringify(window.DEMO_JOBS || []),
   saveLessons: (j) => { window.DEMO = (window.DEMO || []).concat(JSON.parse(j).map(l => ({ ...l, local: true }))); window.DEMO_JOBS = []; return "ok"; },
   clipboard: () => window.DEMO_CLIP || "", copy: t => { window.DEMO_CLIP = t; }, forget: () => {}, quietSync: () => {},
   feedback: () => {}, skip: () => { window.DEMO_JOBS = []; }, update: () => {},
@@ -172,6 +179,13 @@ window.back = () => {
   if (view.name !== "home") { home(); return true; }
   return false;
 };
+
+// Gemini has no way for another app to open a temporary chat, so this only reminds you to tap it.
+const temporary = () => localStorage.temp !== "off";
+function ask(text) {
+  N.ask(text);
+  if (temporary()) N.say("Tap the dotted pencil at the top first (temporary chat). If the text disappears, paste it.");
+}
 
 /* ------------------------------------------------------------ home */
 // A lesson request taken to Gemini and not answered yet: {pc, token, files, round, fix, fixSent, problems}
@@ -203,6 +217,8 @@ function home() {
     app.innerHTML = h + `<div class="empty"><h1>Learn the ideas in your own code</h1>
       <p class="mute">Connect to the computer where you code. It notices what you change, and you turn that into short lessons here, with Gemini.</p></div></div>
       <div class="dock"><button class="primary" id="go">Connect a computer</button></div>`;
+    if (pend) { $(".empty").outerHTML = pendingCard(pend); wire(null, pend); }
+    else { $(".empty").insertAdjacentHTML("beforeend", `<button class="linkish" id="learn" style="margin:0 auto">Or learn about any topic</button>`); $("#learn").onclick = learnSheet; }
     $("#go").onclick = connect; $("#st").onclick = connect;
     return;
   }
@@ -222,11 +238,10 @@ function home() {
   if (due.length && !pend) h += `<div class="kicker">Review</div><button class="review" id="rev"><span class="n">${Math.min(due.length, 5)}</span>
     <span><span>Questions from earlier lessons</span><br><span class="s">A minute, so what you learned stays</span></span></button>`;
   if (job && !pend) h += jobCard(job);
-  if (!next && !pend && !job && !due.length) {
-    h += lessons.length
-      ? `<div class="kicker">All caught up</div><p class="mute">You've done every lesson. When you change code, you'll be able to make new ones here.</p>`
-      : `<div class="empty" style="padding-top:12vh"><h1>No lessons yet</h1><p class="mute">When you or your agents change code in your folders, it shows up here and you can turn it into lessons.</p></div>`;
-  }
+  // Nothing waiting: suggest what to learn instead of ending here.
+  const idle = !next && !pend && !job;
+  if (idle) h += `<div class="kicker">Keep learning</div><div class="make">${learnBody()}</div>`;
+  else if (!pend) h += `<button class="linkish" id="learn" style="margin-top:14px">Learn about something else</button>`;
   if (rest.length) {
     h += `<div class="lhead"><div class="kicker">${next ? "Other lessons" : "Your lessons"}</div><button id="edit">Edit</button></div><div class="list">` + rest.map(l => {
       const p = P(l.id), frac = p.done ? 1 : p.step / l.steps.length;
@@ -243,8 +258,58 @@ function home() {
   if ($("#edit")) $("#edit").onclick = () => { editing = true; home(); };
   if (newer) $("#upd").onclick = () => { N.update(newer.host, newer.port || 47820); toast("Downloading… then tap the file to install"); };
   if ($("#rev")) $("#rev").onclick = () => review(due.slice(0, 5));
+  if (idle) wireLearn(document);
+  if ($("#learn")) $("#learn").onclick = learnSheet;
   wire(job, pend);
 }
+
+/* ------------------------------------------------------------ learning without new code */
+const STARTERS = ["Why a robot needs feedback to move straight", "How attention decides which words matter", "Why models need a separate test set"];
+const tried = () => { try { return JSON.parse(localStorage.topics || "[]"); } catch (e) { return []; } };
+
+// Up to three: ideas your lessons lead to, then older code you never studied, then a few starters.
+function suggestions() {
+  const seen = new Set([...tried(), ...lessons.map(l => l.title)].map(x => x.toLowerCase())), next = [];
+  for (const l of lessons.filter(l => P(l.id).done)) for (const t of l.topics || [])
+    if (!seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); next.push({ t, why: "After “" + l.title + "”" }); }
+  const old = JSON.parse(N.explore()).filter(j => !used().includes(j.token))
+    .map(j => ({ job: j, t: "The ideas in " + base(j.files[0]), why: "Your code · " + j.files[0] }));
+  const out = next.slice(0, old.length ? 2 : 3);
+  out.push(...old.slice(0, 3 - out.length));
+  for (const t of STARTERS) if (out.length < 3 && !seen.has(t.toLowerCase())) out.push({ t, why: "A good place to start" });
+  return out;
+}
+
+let offered = [];
+function learnBody() {
+  offered = suggestions();
+  return `${offered.map((s, k) => `<button class="topic" data-k="${k}"><span>${esc(s.t)}<span class="s">${esc(s.why)}</span></span></button>`).join("")}
+    <div class="own"><input id="own" placeholder="Or type any topic" maxlength="200"><button class="primary" id="owngo">Go</button></div>
+    <p class="fine">One trip to Gemini brings back a short series.</p>`;
+}
+function wireLearn(root) {
+  root.querySelectorAll(".topic").forEach(b => b.onclick = () => learn(offered[+b.dataset.k]));
+  const own = root.querySelector("#own"), go = () => { const t = own.value.trim(); if (t) learn({ t }); else own.focus(); };
+  root.querySelector("#owngo").onclick = go;
+  own.onkeydown = e => { if (e.key === "Enter") go(); };
+}
+function learnSheet() {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">What do you want to learn?</h2>${learnBody()}</div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  wireLearn(d);
+}
+function learn(s) {
+  const pcs = JSON.parse(N.status()).computers;
+  const token = s.job ? s.job.token : newToken();
+  const req = s.job ? s.job.request : Lesson.topicRequest(token, s.t, { covered: lessons.map(l => l.title) });
+  setPending({ pc: s.job ? s.job.pc : (pcs[0] && pcs[0].id) || "", token, files: s.job ? s.job.files : [], round: 0, at: Date.now(), about: s.t, topic: s.job ? "" : s.t, req });
+  if ($(".sheet")) $(".sheet").remove();
+  ask(req);
+  home();
+}
+const newToken = () => "U" + Array.from({ length: 8 }, () => "0123456789ABCDEF"[Math.floor(Math.random() * 16)]).join("");
 
 // Files left out of the next request, by job token.
 let leaveOut = { token: "", off: new Set() };
@@ -325,7 +390,8 @@ function pendingCard(p) {
   return `<div class="kicker">Over to Gemini</div><div class="make active">
     <h2>${p.fixSent ? "Waiting for the corrected reply" : "Waiting for Gemini's reply"}</h2>
     ${p.after ? `<p class="files">A new lesson after “${esc(p.after)}”</p>` : ""}
-    <ol><li>Send the request in Gemini.</li><li>Tap <b>Copy</b> under its reply.</li><li>Come back here. I'll pick it up.</li></ol>
+    ${p.about ? `<p class="files">${esc(p.about)}</p>` : ""}
+    <ol>${temporary() ? `<li>In Gemini, tap the <b>dotted pencil</b> at the top right (temporary chat).</li><li>Send the request (paste it if it disappeared).</li>` : `<li>Send the request in Gemini.</li>`}<li>Tap <b>Copy</b> under its reply.</li><li>Come back here. I'll pick it up.</li></ol>
     <div class="row"><button class="primary" id="paste">Paste reply</button><button class="ghost" id="regem">Open Gemini</button></div>
     <p class="fine">If Gemini opened empty, paste: the request is on your clipboard.</p>
     ${p.keep ? `<button class="linkish" id="keep">Use the first version instead</button>` : `<button class="linkish" id="cancel">Cancel</button>`}</div>`;
@@ -349,7 +415,7 @@ function wire(job, pend) {
     const files = job.files.filter(f => !leaveOut.off.has(f));
     const req = buildRequest(job, focus);
     setPending({ pc: job.pc, token: job.token, files, round: 0, at: Date.now(), req });
-    N.ask(req);
+    ask(req);
     localStorage.removeItem("focus");
     home();
   });
@@ -363,8 +429,8 @@ function wire(job, pend) {
     $("#yes").onclick = () => { d.remove(); N.skip(job.pc, job.token); localStorage.used = JSON.stringify(used().concat(job.token).slice(-50)); home(); };
   });
   on("paste", () => tryReply(N.clipboard(), true));
-  on("regem", () => { const p = pending(), j = JSON.parse(N.jobs()).find(x => x.token === p.token); N.ask(p.fixSent ? p.fix : p.req || (j ? j.request : "")); });
-  on("fix", () => { const p = pending(); p.fixSent = true; setPending(p); N.ask(p.fix); home(); });
+  on("regem", () => { const p = pending(), j = JSON.parse(N.jobs()).find(x => x.token === p.token); ask(p.fixSent ? p.fix : p.req || (j ? j.request : "")); });
+  on("fix", () => { const p = pending(); p.fixSent = true; setPending(p); ask(p.fix); home(); });
   on("cancel", () => { setPending(null); home(); });
   on("keep", () => { const p = pending(), r = Lesson.parse(p.keep); keepLessons(p, r.made, r.problems); });
 }
@@ -404,7 +470,7 @@ function tryReply(text, manual) {
     if (p.round > 2) {
       setPending(null); home();
       return message("Gemini couldn't get it right this time", problems.slice(0, 3),
-        "Your code is still waiting. Try again later; it usually works on a fresh go.");
+        "Nothing is lost. Try again later; it usually works on a fresh go.");
     }
     Object.assign(p, { fix: Lesson.fixRequest(p.token, problems, body), fixSent: false, problems });
     setPending(p); home();
@@ -414,10 +480,11 @@ function tryReply(text, manual) {
 }
 
 function keepLessons(p, made, problems) {
-  const done = made.map(l => Lesson.finish(l, p.files.join(", ")));
+  const done = made.map((l, i) => Lesson.finish(l, p.files.join(", "), i));
   const r = N.saveLessons(JSON.stringify(done), p.pc, p.token);
   if (r !== "ok") return toast("Couldn't save the lessons: " + r);
   localStorage.used = JSON.stringify(used().concat(p.token).slice(-50));
+  if (p.topic) localStorage.topics = JSON.stringify(tried().concat(p.topic).slice(-100));
   setPending(null); home();
   N.quietSync();   // hands them to the computer right away if it's reachable
   readySheet(done, problems.some(x => x.startsWith('"')));   // a whole lesson was dropped
@@ -449,13 +516,15 @@ function computers() {
   const d = document.createElement("div"); d.className = "sheet";
   d.innerHTML = `<div><h2 style="margin-top:0">Your computers</h2>
     ${pcs.map(c => `<div class="pcrow"><div><div>${esc(c.name)}</div><div class="s">checked ${ago(c.lastSync)}${c.host ? " · " + esc(c.host) + (c.port && c.port !== 47820 ? ":" + c.port : "") : ""}</div></div><button data-id="${esc(c.id)}">Forget</button></div>`).join("")}
-    <div class="row" style="display:flex;gap:10px;margin-top:16px"><button class="primary" id="now" style="flex:1">Check now</button><button class="ghost" id="add" style="flex:1;margin:0">Add another</button></div></div>`;
+    <div class="row" style="display:flex;gap:10px;margin-top:16px"><button class="primary" id="now" style="flex:1">Check now</button><button class="ghost" id="add" style="flex:1;margin:0">Add another</button></div>
+    <label class="opt"><input type="checkbox" id="temp" ${temporary() ? "checked" : ""}><span>Remind me to use a temporary chat in Gemini<br><span class="mute small">Keeps lessons out of your chat history</span></span></label></div>`;
   d.onclick = e => { if (e.target === d) d.remove(); };
   document.body.append(d);
   d.querySelectorAll(".pcrow button").forEach(b => b.onclick = () => {
     if (b.dataset.sure) { N.forget(b.dataset.id); d.remove(); home(); toast("Forgotten. Its lessons stay on this phone."); }
     else { b.dataset.sure = "1"; b.textContent = "Tap again to forget"; }
   });
+  $("#temp").onchange = e => { localStorage.temp = e.target.checked ? "on" : "off"; if (view.name === "home") home(); };
   $("#now").onclick = () => { d.remove(); N.sync(); home(); };
   $("#add").onclick = () => { d.remove(); connect(); };
 }
@@ -472,7 +541,7 @@ window.onSynced = json => {
   const r = JSON.parse(json);
   if (r.added && r.added.length) toast(r.added.length === 1 ? "New lesson: " + r.added[0] : r.added.length + " new lessons");
   else if (!r.quiet) toast(r.error || "You're up to date");
-  if (view.name === "home" && !$(".sheet")) home();
+  if (view.name === "home" && !$(".sheet") && !$("input:focus")) home();   // don't wipe what's being typed
 };
 
 /* ------------------------------------------------------------ lesson */
@@ -559,6 +628,7 @@ function finish() {
   p.done = true; p.step = 0;
   schedule(l); save();
   view = { name: "end" };
+  const after = lessons.find(x => !P(x.id).done);
   const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
   app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
     <div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>
@@ -566,8 +636,10 @@ function finish() {
     <div class="kicker">Want more?</div>
     <div class="more2"><button class="ghost" id="deeper">Go deeper</button><button class="ghost" id="again">Explain it differently</button></div>
     <button class="linkish" id="rmthis" style="margin-top:18px">Remove this lesson</button>
-  </div><div class="dock"><button class="primary" id="h">Back to lessons</button></div>`;
-  $("#h").onclick = home;
+    ${after ? `<button class="linkish" id="back">Back to lessons</button>` : ""}
+  </div><div class="dock"><button class="primary" id="h">${after ? "Next lesson" : "Back to lessons"}</button></div>`;
+  $("#h").onclick = after ? () => { open(after.id); scrollTo(0, 0); } : home;
+  if (after) $("#back").onclick = home;
   $("#deeper").onclick = () => moreSheet(l, "deeper");
   $("#rmthis").onclick = () => {
     const b = $("#rmthis");
@@ -590,12 +662,12 @@ function moreSheet(l, kind) {
     if (pending()) { d.remove(); home(); return toast("Finish the lesson that's waiting for Gemini first"); }
     const p = P(l.id), rated = p.rated || {};
     const struggled = l.steps.map((s, i) => i).filter(i => rated[i] === "confusing" || (l.steps[i].ask && p.answers[i] && p.answers[i] !== "first"));
-    const token = "U" + Array.from({ length: 8 }, () => "0123456789ABCDEF"[Math.floor(Math.random() * 16)]).join("");
+    const token = newToken();
     const pcs = JSON.parse(N.status()).computers;
     const req = Lesson.followupRequest(token, l, kind, { struggled, note: $("#note").value.trim(), covered: lessons.filter(x => x !== l).map(x => x.title) });
     setPending({ pc: l.from || (pcs[0] && pcs[0].id) || "", token, files: (l.source || "").split(", ").filter(Boolean), round: 0, at: Date.now(), after: l.title, req });
     d.remove();
-    N.ask(req);
+    ask(req);
     home();
   };
 }
@@ -682,7 +754,7 @@ function askSheet(l, s) {
     const q = $("#qq").value.trim() || "Can you explain this step another way, starting one step earlier?";
     const ctx = [`I'm working through a short lesson called "${l.title}". I'm on this step:`, s.title, s.text,
       s.ask ? "Question: " + s.ask + "\nOptions: " + s.choices.join(" / ") : ""].filter(Boolean).join("\n\n");
-    N.ask(`${ctx}\n\nMy question: ${q}\n\nExplain in plain language with one small concrete example. If it's about the quiz question, give me a hint rather than the answer unless I ask for it.`);
+    ask(`${ctx}\n\nMy question: ${q}\n\nExplain in plain language with one small concrete example. If it's about the quiz question, give me a hint rather than the answer unless I ask for it.`);
     d.remove();
   };
 }

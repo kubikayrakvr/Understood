@@ -140,6 +140,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public String jobs() { return link.jobsJson(); }
 
+        @JavascriptInterface public String explore() { return link.exploreJson(); }
+
+        /** A reminder that stays visible on top of Gemini for a moment. */
+        @JavascriptInterface public void say(String text) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show());
+        }
+
         @JavascriptInterface public String saveLessons(String json, String pcId, String token) {
             try { link.saveLocal(new JSONArray(json), pcId, token); return "ok"; }
             catch (IOException | JSONException e) { return "error: " + e.getMessage(); }

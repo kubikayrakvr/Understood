@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +55,35 @@ def candidates(folders, taught: dict, now: float | None = None):
             out.append(Candidate(path, label, f, n, first, prev is None))
     # Recent work first; among equally recent files prefer larger changes.
     out.sort(key=lambda c: (-round(c.file.mtime / 3600), -min(c.changed_lines, 200)))
+    return out
+
+
+_DULL = re.compile(r"(?i)^(test_|conftest|__init__|setup\.|temp)|_test\.|\.config\.")
+
+
+def older(folders, taught: dict, limit: int = 3, now: float | None = None):
+    """Code I've had for a while and never had a lesson on, most recent first; copies of a file count once."""
+    now = now or time.time()
+    known = [(Path(p).name.lower(), t.get("source", "")) for p, t in taught.items()]
+    found = []
+    for folder in folders:
+        for rel, f in scan(folder).items():
+            path, name = str(Path(folder) / rel), Path(rel).name
+            lines = sum(bool(l.strip()) for l in f.text.split("\n"))
+            if path in taught or now - f.mtime <= MAX_AGE_DAYS * 86400 or lines < 40 or _DULL.search(name):
+                continue
+            found.append(Candidate(path, f"{Path(folder).name}/{rel}", f, lines, 0, True))
+    found.sort(key=lambda c: (-round(c.file.mtime / 86400), -min(c.changed_lines, 400)))
+    out = []
+    for c in found:
+        name = Path(c.path).name.lower()
+        if any(name == Path(o.path).name.lower() for o in out) or any(name == n and difflib.SequenceMatcher(None, s.splitlines(), c.file.text.splitlines(),
+                                                     autojunk=False).ratio() > 0.6 for n, s in known):
+            continue
+        known.append((name, c.file.text))
+        out.append(c)
+        if len(out) == limit:
+            break
     return out
 
 
