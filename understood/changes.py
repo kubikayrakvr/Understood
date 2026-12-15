@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .scan import SourceFile, excerpt, scan
+from .scan import INTERFACES, SourceFile, cells, excerpt, is_notebook, scan
 
 MAX_AGE_DAYS = 45
 
@@ -53,8 +53,11 @@ def candidates(folders, taught: dict, now: float | None = None):
                 continue
             label = f"{Path(folder).name}/{rel}"
             out.append(Candidate(path, label, f, n, first, prev is None))
-    # Recent work first; among equally recent files prefer larger changes.
-    out.sort(key=lambda c: (-round(c.file.mtime / 3600), -min(c.changed_lines, 200)))
+    # Recent work first; among equally recent files prefer larger changes. ROS messages only come along with other code.
+    small = lambda c: c.path.lower().endswith(INTERFACES)
+    if all(map(small, out)):
+        return []
+    out.sort(key=lambda c: (-round(c.file.mtime / 3600), small(c), -min(c.changed_lines, 200)))
     return out
 
 
@@ -103,6 +106,7 @@ def bundle(cands, budget: int = 36_000, max_files: int = 6):
         except ValueError:
             continue
         left -= len(src)
-        note = "new file" if c.is_new else f"changed around line {c.first_change + 1}"
+        at = f"cell {cells(c.file.text).get(c.first_change + 1, 1)}" if is_notebook(c.path) else f"line {c.first_change + 1}"
+        note = "new file" if c.is_new else f"changed around {at}"
         out.append((c, note, src))
     return out

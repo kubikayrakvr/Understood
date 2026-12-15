@@ -100,8 +100,12 @@ It's optional and off by default. A few things to know before you turn it on:
 
 - It only looks for code in the folders you pick, and everything inside them. Nothing is picked for you, and you can add or
   remove folders any time under **Folders**.
-- Inside those it only opens code files. It skips hidden folders, things like `node_modules`, `venv` and `build`, and files
-  with "secret", "password" or "credential" in their name.
+- Inside those it only opens code files: Python, Jupyter notebooks, C/C++, CUDA, Arduino, assembly, Verilog/VHDL, MATLAB,
+  JavaScript/TypeScript, Java, Kotlin, C#, Go, Rust, shell scripts and a few more, plus ROS launch, URDF/Xacro and
+  message files. The full list is at the top of [scan.py](understood/scan.py).
+- From notebooks it takes the code and your notes, never the outputs.
+- It skips hidden folders, things like `node_modules`, `venv` and `build`, and files with "secret", "password" or
+  "credential" in their name.
 - It only reads your code, it never changes it.
 - The code a lesson is about does get sent to Gemini. Lines that look like passwords, keys, emails or ID numbers are taken out
   first, but no filter catches everything, so don't add folders you wouldn't want to send.

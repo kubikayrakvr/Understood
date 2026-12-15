@@ -132,6 +132,8 @@ def request(token: str, sources: list[tuple[str, str, str]], covered: list[str],
                      "whether the reason holds. Where they don't give a reason, say it isn't recorded; don't make one up."
                      f"\n<notes>\n{notes}\n</notes>")
     for label, note, src in sources:
+        if label.lower().endswith(".ipynb"):
+            note = "; ".join(filter(None, [note, "a notebook: its cells in order, my notes as # lines, outputs left out"]))
         head = f"FILE {label}" + (f" ({note})" if note else "")
         parts.append(f"{head}, numbered lines, some lines removed for privacy\n<source>\n{src}\n</source>")
     # Last, because Gemini thins lessons out to a few steps unless the size is the final word.
@@ -411,11 +413,13 @@ def mark_code(made: list[dict], request_text: str):
     """Label each snippet with where it is in the source we sent, so invented code can't pass for mine."""
     files = []
     for m in re.finditer(r"^FILE (.+?)(?: \([^\n]*\))?, numbered lines[^\n]*\n<source>\n(.*?)\n</source>", request_text, re.M | re.S):
-        at = {}
+        at, cell = {}, ""
         for row in m.group(2).split("\n"):
+            c = re.match(r"# %% (cell \d+)$", row)   # a notebook, where line numbers mean nothing
+            cell = c.group(1) if c else cell
             r = re.match(r"L(\d+)  (.*)$", row)
             if r and len(_bare(r.group(2))) >= 4:
-                at.setdefault(_bare(r.group(2)), int(r.group(1)))
+                at.setdefault(_bare(r.group(2)), cell or "line " + r.group(1))
         files.append((m.group(1).split("/")[-1], at))
     if not files:
         return
@@ -429,7 +433,7 @@ def mark_code(made: list[dict], request_text: str):
             for name, at in files:
                 hits = [b for b in rows if b in at]
                 if rows and len(hits) == len(rows):   # a rearranged version isn't my code either
-                    v["where"] = f"{name}, line {at[max(hits, key=len)]}"   # the longest line is the least ambiguous
+                    v["where"] = f"{name}, {at[max(hits, key=len)]}"   # the longest line is the least ambiguous
                     break
 
 

@@ -15,7 +15,7 @@ from tkinter import filedialog, messagebox
 
 from . import changes, jobs, lesson, why
 from .net import PORT, PhoneLink, lan_address
-from .scan import SourceFile, excerpt
+from .scan import excerpt, source
 from .state import State
 
 PAPER, INK, MUTE, TEAL, LINE, TINT = "#FAF9F5", "#1F282B", "#56625F", "#185F56", "#DCE2DF", "#E3EEEA"
@@ -232,12 +232,12 @@ class App:
             raw = Path(p).read_bytes()
         except OSError:
             return
-        import hashlib
-        text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-        f = SourceFile(Path(p).name, Path(p).stat().st_mtime, hashlib.sha256(raw).hexdigest(), text)
+        f = source(Path(p).name, Path(p).stat().st_mtime, raw)
+        if not f:
+            return messagebox.showinfo("Understood", "That notebook can't be read. Choose a different file.", parent=self.r)
         prev = self.s.d["taught"].get(p)
         self.make([changes.Candidate(p, f"{Path(p).parent.name}/{Path(p).name}", f,
-                                     text.count("\n") + 1, 0, prev is None)])
+                                     f.text.count("\n") + 1, 0, prev is None)])
 
     def make(self, cands):
         parts = changes.bundle(cands)

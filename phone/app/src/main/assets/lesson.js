@@ -195,9 +195,12 @@
     const files = [];
     for (const m of request.matchAll(/^FILE (.+?)(?: \([^\n]*\))?, numbered lines[^\n]*\n<source>\n([\s\S]*?)\n<\/source>/gm)) {
       const at = new Map();
+      let cell = "";
       for (const row of m[2].split("\n")) {
+        const c = /^# %% (cell \d+)$/.exec(row);   // a notebook, where line numbers mean nothing
+        if (c) cell = c[1];
         const r = /^L(\d+)  (.*)$/.exec(row), b = r && bare(r[2]);
-        if (b && b.length >= 4 && !at.has(b)) at.set(b, +r[1]);
+        if (b && b.length >= 4 && !at.has(b)) at.set(b, cell || "line " + r[1]);
       }
       files.push([m[1].split("/").pop(), at]);
     }
@@ -209,7 +212,7 @@
       for (const [name, at] of files) {
         const hits = rows.filter(b => at.has(b));
         if (rows.length && hits.length === rows.length) {   // a rearranged version isn't my code either
-          s.visual.where = `${name}, line ${at.get(hits.reduce((a, b) => b.length > a.length ? b : a))}`;   // the longest line is the least ambiguous
+          s.visual.where = `${name}, ${at.get(hits.reduce((a, b) => b.length > a.length ? b : a))}`;   // the longest line is the least ambiguous
           break;
         }
       }

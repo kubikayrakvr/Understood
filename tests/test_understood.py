@@ -227,7 +227,7 @@ class PhoneParityTests(unittest.TestCase):
         extracts = [[req, "UTOK"], ["noise\n**UTOK**\nLESSON: x\n`END-UTOK`\n", "UTOK"],
                     [lesson.fix_request("UTOK", ["p"], text_lesson()), "UTOK"], [text_lesson(), "UTOK"],
                     [text_lesson().replace("\n", "\r"), "UTOK"], ["X\r\nUTOK\r\n" + text_lesson() + "END-UTOK\r\n", "UTOK"]]
-        marks = [code_marks()]
+        marks = [code_marks(), notebook_marks()]
         out = subprocess.run(["node", str(Path(__file__).parent / "js_parity.js")],
                              input=json.dumps({"bodies": bodies, "exprs": exprs, "extracts": extracts, "marks": marks, "noted": [[noted, ["b.py"]]]}),
                              capture_output=True, text=True, encoding="utf8", check=True)
@@ -267,7 +267,10 @@ class PhoneParityTests(unittest.TestCase):
                                         "closed": 2, "focus": True, "last": True})
         self.assertEqual(js["math"], {"inline": [0, 2, 0, 0, 0], "safe": False, "latex": [True, True, False, False],
                                       "cut": [[1, False, False], [1, False, False]]})
-        self.assertEqual(js["marked"], [[[s.get("visual", {}).get("where") for s in l["steps"]] for l in made]])
+        self.assertEqual(js["marked"][0], [[s.get("visual", {}).get("where") for s in l["steps"]] for l in made])
+        made, _ = lesson.parse(marks[1][0])
+        lesson.mark_code(made, marks[1][1])
+        self.assertEqual(js["marked"][1], [[s.get("visual", {}).get("where") for s in l["steps"]] for l in made])
         # The phone writes its own follow-up requests with the same teaching instructions.
         self.assertEqual(js["prompt"].pop("who"), [lesson.who(), lesson.who("I study biology")])
         swapped = js["prompt"].pop("swapped")
@@ -298,7 +301,20 @@ def code_marks():
     return [body, req]
 
 
+def notebook_marks():
+    req = lesson.request("UTOK", [("a/train.ipynb", "changed around cell 3",
+                                   "# %% cell 1\nL2  import torch\n# %% cell 3\nL7  loss = kl(p, q)\nL8  loss.backward()")], [])
+    return [text_lesson(n=6, extra="STEP: Real\nTEXT: t\nCODE:\nloss = kl(p, q)\nloss.backward()\n"), req]
+
+
 class CodePartTests(unittest.TestCase):
+    def test_notebook_snippets_name_their_cell(self):
+        body, req = notebook_marks()
+        (l,), _ = lesson.parse(body)
+        lesson.mark_code([l], req)
+        self.assertEqual(l["steps"][-1]["visual"]["where"], "train.ipynb, cell 3")
+        self.assertIn("(changed around cell 3; a notebook:", req)
+
     def test_snippets_are_traced_to_my_file_or_flagged(self):
         body, req = code_marks()
         (l,), _ = lesson.parse(body)
@@ -427,6 +443,51 @@ class ChangeTests(unittest.TestCase):
             c = changes.candidates([str(ws)], st.d["taught"])
             self.assertEqual(c[0].first_change, 5)
             self.assertFalse(c[0].is_new)
+
+    def notebook(self, path, cells, output="x", count=1):
+        path.write_text(json.dumps({"nbformat": 4, "metadata": {}, "cells": [
+            {"cell_type": k, "source": s.splitlines(True), **({"outputs": [{"text": output}], "execution_count": count}
+                                                             if k == "code" else {})} for k, s in cells]}), encoding="utf-8")
+
+    def test_notebooks_are_read_as_code_and_notes(self):
+        with tempfile.TemporaryDirectory() as d:
+            nb, taught = Path(d, "train.ipynb"), {}
+            cells = [("markdown", "## Why KL\n![p](data:image/png;base64,AAAA)"), ("code", "import torch\nlr = 3e-4"),
+                     ("code", "login('hf_" + "a" * 30 + "')\nloss = kl(p, q)")]
+            self.notebook(nb, cells, output="OUTPUT" * 100_000)           # bigger than a code file may be
+            (c,) = changes.candidates([d], taught)
+            ((_, note, src),) = changes.bundle([c])
+            self.assertEqual(note, "new file")
+            self.assertEqual(src, "# %% cell 1\nL2  # ## Why KL\nL3  # ![p]()\n# %% cell 2\nL5  import torch\nL6  lr = 3e-4\n"
+                                  "# %% cell 3\nL9  loss = kl(p, q)")
+            taught[c.path] = {"hash": c.file.digest, "source": c.file.text}
+            self.notebook(nb, cells, output="other output", count=9)      # only ran it again
+            self.assertEqual(changes.candidates([d], taught), [])
+            self.notebook(nb, cells[:2] + [("code", "a = 1\nb = 2\nc = 3")] + cells[2:])
+            (c,) = changes.candidates([d], taught)
+            self.assertEqual(changes.bundle([c])[0][1], "changed around cell 3")
+            nb.write_text("{broken", encoding="utf-8")
+            self.assertEqual(changes.candidates([d], {}), [])
+
+    def test_ros_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d, "ws")
+            for rel in ("src/car/msg/State.msg", "src/car/launch/car.launch.xml", "src/car/urdf/car.urdf.xacro",
+                        "src/car/package.xml", "install/car/share/car/urdf/car.urdf.xacro", "devel/include/State.h"):
+                p = ws / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("\n".join(f"float64 v{i}" for i in range(9)))
+            (ws / "install" / "COLCON_IGNORE").touch()
+            (ws / "devel" / ".catkin").touch()
+            names = [Path(c.label).name for c in changes.candidates([str(ws)], {})]
+            self.assertEqual(sorted(names[:2]) + names[2:], ["car.launch.xml", "car.urdf.xacro", "State.msg"])
+            shutil.rmtree(ws / "src/car/launch")
+            shutil.rmtree(ws / "src/car/urdf")
+            self.assertEqual(changes.candidates([str(ws)], {}), [])       # a message alone isn't worth a lesson
+
+    def test_decimals_are_not_ids(self):
+        rows = list(scan.clean_lines('<inertia ixx="0.00012345678"/>\nid = 24011079'))
+        self.assertEqual([n for n, _ in rows], [1])
 
     def test_bundle_shares_budget(self):
         with tempfile.TemporaryDirectory() as d:
