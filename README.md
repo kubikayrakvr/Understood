@@ -15,6 +15,10 @@ Understood takes the code you (or your agent) wrote and turns the ideas behind i
 One small question per screen, nothing long to read. You can also give it a topic, an article or a PDF, so it works
 even when you haven't written any code.
 
+![Three screens of the phone app: the next lesson, a question with a small chart, and a question about real lines of code](docs/screenshots.png)
+
+*The next lesson, a question about the idea, and later the same idea in your own code.*
+
 Your computer notices what changed, Gemini writes the lessons, and your phone picks them up over Wi-Fi.
 It uses the normal free Gemini, so there's no API key and nothing to pay for.
 
