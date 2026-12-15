@@ -343,13 +343,22 @@ let offered = [];
 function learnBody(kind) {
   offered = suggestions(kind);
   const list = offered.map((s, k) => `<button class="topic" data-k="${k}"><span>${esc(s.t)}${s.why ? `<span class="s">${esc(s.why)}</span>` : ""}</span></button>`).join("");
-  return kind === "code" ? list : `<div class="own"><input id="own" placeholder="Any topic" maxlength="200"><button class="primary" id="owngo">Go</button></div>${list}`;
+  return kind === "code" ? list : `<div class="own"><input id="own" placeholder="Any topic, or paste a link" maxlength="30000"><button class="primary" id="owngo">Go</button></div>${list}`;
 }
 function wireLearn(root) {
   root.querySelectorAll(".topic").forEach(b => b.onclick = () => learn(offered[+b.dataset.k]));
   const own = root.querySelector("#own");
   if (!own) return;
-  const go = () => { const t = own.value.trim(); if (t) learn({ t }); else own.focus(); };
+  const go = () => {
+    const t = own.value.trim(), link = /https?:\/\/\S+|^(?:[\w-]+\.)+[a-z]{2,}\/\S+/i.exec(t);
+    if (!t) return own.focus();
+    if (!link && t.length <= 300) return learn({ t });
+    // A link to read (with what I wrote next to it), or a pasted passage.
+    own.blur();
+    if ($(".sheet")) $(".sheet").remove();
+    if (link) useShared({ text: link[0].replace(/^(?!https?:)/i, "https://") }, t.replace(link[0], "").trim());
+    else useShared({ text: t });
+  };
   root.querySelector("#owngo").onclick = go;
   own.onkeydown = e => { if (e.key === "Enter") go(); };
 }
@@ -377,12 +386,14 @@ const reads = () => { try { return JSON.parse(localStorage.reads || "[]"); } cat
 let reading = null;   // the link being read: {left: [addresses to try], got, sheet}
 function takeShared() {
   const raw = N.shared ? N.shared() : "";
-  if (!raw) return;
-  const s = Read.sort(JSON.parse(raw));
+  if (raw) useShared(JSON.parse(raw));
+}
+function useShared(what, ask) {
+  const s = Read.sort(what);
   if (s.topic) return sharedSheet({ topic: s.topic });
   if (s.text) return sharedSheet({ ...Read.fit(s.text), title: s.title });
   const [first, ...left] = Read.sources(s.url);
-  reading = { left, title: s.title, marked: s.marked, host: new URL(s.url).host.replace(/^www\./, "") };
+  reading = { left, title: s.title, marked: s.marked, ask, host: new URL(s.url).host.replace(/^www\./, "") };
   sharedSheet({ busy: true, title: s.title || reading.host });
   N.readPage(first);
 }
@@ -390,9 +401,9 @@ window.onPage = json => {
   if (!reading || !$("#shared")) return;
   const r = JSON.parse(json), got = r.html ? Read.article(r.html, r.url) : r.text ? Read.fit(r.text, 250) : null;
   if (!got && reading.left.length) return N.readPage(reading.left.shift());
-  const { title, marked, host } = reading;
+  const { title, marked, host, ask } = reading;
   reading = null;
-  if (got) return sharedSheet({ ...got, title: got.title || title || host, marked, host });
+  if (got) return sharedSheet({ ...got, title: got.title || title || host, marked, host, ask });
   sharedSheet({ failed: r.error === "pdf" ? "PDFs can't be read from a link." : r.error === "offline" ? "That page didn't answer. Are you online?" : "That page doesn't let me read its text.", title: title || host });
 };
 function sharedSheet(s) {
@@ -403,7 +414,7 @@ function sharedSheet(s) {
     : s.failed ? `<div><h2 style="margin-top:0">Couldn't read it</h2><p class="mute">${esc(s.failed)} Select the part you want to understand instead, then choose Understood in the menu that pops up, or share it.</p><button class="primary" id="shok">OK</button></div>`
     : `<div><div class="kicker" style="margin-top:0">Learn from this</div><h2 style="margin-top:0">${esc(name)}</h2>
       ${s.text ? `<p class="mute small">${s.host ? esc(s.host) + " · " : ""}${s.whole ? `about ${n < 100 ? n : Math.round(n / 50) * 50} words` : "long, so only the first part"}<br>“${esc(s.text.replace(/\s+/g, " ").slice(0, 130))}…”</p>
-      <input id="shfocus" maxlength="500" placeholder="Optional: what don't you get?" value="${esc(s.marked ? "this part: " + s.marked.slice(0, 480) : "")}">` : ""}
+      <input id="shfocus" maxlength="500" placeholder="Optional: what don't you get?" value="${esc(s.marked ? "this part: " + s.marked.slice(0, 480) : s.ask || "")}">` : ""}
       <button class="primary" id="shgo" style="margin-top:12px">Make lessons with Gemini</button></div>`;
   d.onclick = e => { if (e.target === d) { reading = null; d.remove(); } };
   document.body.append(d);

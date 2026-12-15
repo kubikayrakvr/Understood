@@ -81,7 +81,7 @@ their English name in parentheses. The settings on the phone have the language, 
 the start. The app's own buttons stay in English, and so do lessons you make on the computer.
 
 **Learn from something you're reading.** Share a page or a link with Understood, or select text and pick Understood in the
-menu that pops up (some apps hide it behind ⋮). Say what you don't get, or leave it empty, and it becomes lessons under
+menu that pops up (some apps hide it behind ⋮). Or paste a link or a passage where you'd type a topic. Say what you don't get, or leave it empty, and it becomes lessons under
 **General**. The phone reads the page itself and sends its text to Gemini. For arXiv papers it uses the web version. PDF
 files, and pages that need a login or build themselves with scripts, can't be read: select the text there instead.
 
