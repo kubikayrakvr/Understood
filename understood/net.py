@@ -142,6 +142,7 @@ class PhoneLink:
                     except Exception:
                         older = []
                     return self._send(200, {**link._hello(), "lessons": lessons, "job": job, "explore": older,
+                                            "about": link.state.d["about"],
                                             "app_version": app_version() if APK.is_file() else 0})
                 self._send(404, {"error": "unknown"})
 

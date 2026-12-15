@@ -47,6 +47,21 @@ A dot on the other tab means something is waiting there.
 - *General*: pick a suggestion (ideas your finished lessons lead to) or type any topic. One trip to Gemini brings
   back a short series, taken in order. This works without the computer.
 
+**Let it do the tapping (phone, optional).** Tap **Do these steps for me** on the waiting card, or the status line
+at the top. With the *Gemini helper* on, one tap on **Make lessons** does the rest: temporary chat, Send, Copy, and back
+to the first lesson. Gemini has to stay on screen meanwhile; tap the green label to stop.
+
+- It uses Android's accessibility permission, which Android describes as full control of the screen. Understood's own
+  code (`Helper.java`) limits it: it only looks while it's making lessons, and only at Gemini's window.
+- It finds buttons by their internal names and place, so Gemini's language doesn't matter. If Gemini's layout changes
+  and a button isn't found, it tells you which one to tap and carries on from there.
+- Google may not like automated tapping in its apps. It's off until you turn it on.
+- Android 13 and newer may grey the switch out for apps installed outside a store. Try it once, then open
+  App info > ⋮ > **Allow restricted settings**.
+
+**About you.** Say what you do (status line on the phone, or **Folders** on the computer) and lessons use examples from
+your world. It's part of the request Gemini gets. Leave it empty if you like.
+
 **Chat history.** Gemini can't be opened straight into a temporary chat by another app, so Understood reminds
 you to tap it (the dotted pencil at the top right). Turn the reminder off by tapping the status line on the phone.
 

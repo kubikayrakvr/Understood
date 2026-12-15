@@ -11,9 +11,18 @@ import re
 import time
 from pathlib import Path
 
-LEARNER = ("I'm a computer engineer working in robotics and LLM research. I've been letting AI agents write "
-           "most of my code, so I only understand it on the surface. I want to understand the ideas behind it "
-           "well enough to design such things myself. I read this on my phone on the bus, with music on.")
+LEARNER = ("I let AI agents write most of my code, so I only understand it on the surface. I want to understand the "
+           "ideas behind it well enough to design such things myself. I read this on my phone, often on the bus with "
+           "music on.")
+
+
+def who(about: str = "") -> str:
+    """Who the lessons are for. about: whatever the reader says about themselves; empty is fine."""
+    about = re.sub(r"\s+", " ", about or "").strip()[:200]
+    if about and about[-1] not in ".!?":
+        about += "."
+    return "WHO I AM\n" + (about + " " if about else "") + LEARNER
+
 
 METHOD = """\
 HOW TO TEACH (this matters more than anything else)
@@ -84,13 +93,13 @@ This is still not a syntax quiz: never ask what a keyword or a function call doe
 
 
 def request(token: str, sources: list[tuple[str, str, str]], covered: list[str], feedback: list | None = None,
-            older: bool = False) -> str:
+            older: bool = False, about: str = "") -> str:
     """sources: (label, what changed, numbered excerpt) per file. older: code I have but never studied."""
     many = len(sources) > 1
     parts = [
         f"Put {token} alone on the first line and END-{token} alone on the last line. "
         f"Between them write only lessons in the format described below.",
-        "WHO I AM\n" + LEARNER,
+        who(about),
         METHOD,
         CODE_PART,
         FORMAT,

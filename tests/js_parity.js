@@ -10,7 +10,7 @@ const extracts = input.extracts.map(([clip, tok]) => [L.extract(clip, tok), L.lo
 const first = input.bodies.map(b => L.parse(b).made).find(m => m.length)[0];
 const followup = ["deeper", "again"].map(k => L.followupRequest("UFOLLOW1", first, k, { struggled: [1], note: "the timing part", covered: ["Polling"] }));
 const marked = (input.marks || []).map(([body, req]) => { const m = L.parse(body).made; L.markCode(m, req); return m.map(l => l.steps.map(s => s.visual && s.visual.where || null)); });
-const prompt = { LEARNER: L.LEARNER, METHOD: L.METHOD, FORMAT: L.FORMAT };
+const prompt = { LEARNER: L.LEARNER, METHOD: L.METHOD, FORMAT: L.FORMAT, who: [L.who(""), L.who(" I study\n biology ")], swapped: L.withAbout(L.topicRequest("UFOLLOW1", "x", { about: "I fly kites" }), "I study biology") };
 process.stdout.write(JSON.stringify({ lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
 function summary(l) {
   return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, notes: l.notes, quality: l.quality,

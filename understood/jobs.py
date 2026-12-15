@@ -17,6 +17,10 @@ KEEP_DAYS = 30
 WORDING = hashlib.sha256((Path(lesson.__file__).read_bytes())).hexdigest()[:8]
 
 
+def _wording(state) -> str:
+    return WORDING + hashlib.sha256(state.d["about"].encode()).hexdigest()[:4]
+
+
 def current(state) -> dict | None:
     """The request covering everything changed since the last lessons. Stays the same while nothing changes."""
     with state.lock:
@@ -25,7 +29,7 @@ def current(state) -> dict | None:
             if state.d.pop("job", None) is not None:
                 state.save()
             return None
-        key = hashlib.sha256("|".join([WORDING] + [f"{c.path}:{c.file.digest}" for c in cands]).encode()).hexdigest()[:16]
+        key = hashlib.sha256("|".join([_wording(state)] + [f"{c.path}:{c.file.digest}" for c in cands]).encode()).hexdigest()[:16]
         job = state.d.get("job")
         if job and job.get("key") == key:
             rec = _load(state, job["token"])
@@ -38,7 +42,7 @@ def current(state) -> dict | None:
         rec = {"token": token, "key": key, "created": time.time(),
                "files": [c.label for c, _, _ in parts],
                "request": lesson.request(token, [(c.label, n, s) for c, n, s in parts], state.d["concepts"],
-                                          state.d["feedback"]),
+                                          state.d["feedback"], about=state.d["about"]),
                "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]} for c, _, _ in parts}}
         (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
         state.d["job"] = {"token": token, "key": key}
@@ -53,7 +57,7 @@ def explore(state) -> list[dict]:
         before, now, out = state.d.get("explore") or {}, {}, []
         for c in changes.older(state.d["folders"], state.d["taught"]):
             old = before.get(c.path) or {}
-            rec = _load(state, old.get("token", "")) if old.get("digest") == c.file.digest and old.get("wording") == WORDING else None
+            rec = _load(state, old.get("token", "")) if old.get("digest") == c.file.digest and old.get("wording") == _wording(state) else None
             if not rec:
                 parts = changes.bundle([c])
                 if not parts:
@@ -61,10 +65,10 @@ def explore(state) -> list[dict]:
                 token = "U" + secrets.token_hex(4).upper()
                 rec = {"token": token, "created": time.time(), "files": [c.label],
                        "request": lesson.request(token, [(c.label, "", parts[0][2])], state.d["concepts"],
-                                                  state.d["feedback"], older=True),
+                                                  state.d["feedback"], older=True, about=state.d["about"]),
                        "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]}}}
                 (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
-            now[c.path] = {"token": rec["token"], "digest": c.file.digest, "wording": WORDING}
+            now[c.path] = {"token": rec["token"], "digest": c.file.digest, "wording": _wording(state)}
             out.append(public(rec))
         if now != before:
             state.d["explore"] = now

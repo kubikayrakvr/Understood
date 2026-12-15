@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/helper_about"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds"
+    android:packageNames="com.google.android.googlequicksearchbox,com.google.android.apps.bard"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="500" />

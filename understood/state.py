@@ -33,6 +33,7 @@ class State:
         d.setdefault("id", secrets.token_hex(6))
         d.setdefault("name", platform.node() or "My computer")
         d.setdefault("folders", [])
+        d.setdefault("about", "")       # what the reader does, so lessons use examples from their world
         d.setdefault("taught", {})      # absolute path -> {"hash", "source"}
         d.setdefault("devices", {})     # token -> {"name", "last_sync"}
         d.setdefault("concepts", [])    # titles already taught, newest last

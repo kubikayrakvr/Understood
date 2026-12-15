@@ -228,6 +228,10 @@ class PhoneParityTests(unittest.TestCase):
         lesson.mark_code(made, marks[0][1])
         self.assertEqual(js["marked"], [[[s.get("visual", {}).get("where") for s in l["steps"]] for l in made]])
         # The phone writes its own follow-up requests with the same teaching instructions.
+        self.assertEqual(js["prompt"].pop("who"), [lesson.who(), lesson.who("I study biology")])
+        swapped = js["prompt"].pop("swapped")
+        self.assertIn(lesson.who("I study biology") + "\n\nHOW TO TEACH", swapped)
+        self.assertNotIn("kites", swapped)
         self.assertEqual(js["prompt"], {"LEARNER": lesson.LEARNER, "METHOD": lesson.METHOD, "FORMAT": lesson.FORMAT})
         self.assertIsNone(lesson.extract(js["topic"], "UFOLLOW1"))
         self.assertFalse(lesson.looks_like_reply(js["topic"]))
@@ -454,6 +458,11 @@ class PhoneLinkTests(unittest.TestCase):
         self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [offer])   # stable
         with mock.patch("understood.jobs.WORDING", "newer"):      # better instructions: written again...
             self.assertNotEqual(self.http("GET", "/lessons", token=tok)[1]["explore"][0]["token"], offer["token"])
+        self.state.d["about"] = "I study biology"
+        _, r = self.http("GET", "/lessons", token=tok)
+        self.assertEqual(r["about"], "I study biology")
+        self.assertIn("WHO I AM\nI study biology. I let", r["explore"][0]["request"])
+        self.state.d["about"] = ""
         # ...while a reply to the old one, already on its way, still counts
         (made,), _ = lesson.parse(text_lesson("Why errors fade"))
         self.http("POST", "/made", token=tok, body={"token": offer["token"], "lessons": [lesson.finish(made, "old/pid.py")]})

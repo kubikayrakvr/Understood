@@ -436,7 +436,7 @@ final class Link {
                 try {
                     JSONObject r = new JSONObject(body);
                     pc.put("lastSync", System.currentTimeMillis()).put("name", r.optString("name", pc.optString("name")))
-                            .put("appVersion", r.optLong("app_version", 0));
+                            .put("appVersion", r.optLong("app_version", 0)).put("about", r.optString("about"));
                     JSONObject jobs = jobs();
                     JSONObject job = r.optJSONObject("job");
                     JSONArray skipping = outboxFor(outbox(), pc.optString("id")).getJSONArray("skips");

@@ -247,7 +247,7 @@ class App:
         self.cands = [c for c, _, _ in parts]
         self.token = "U" + secrets.token_hex(4).upper()
         self.request_text = lesson.request(self.token, [(c.label, n, src) for c, n, src in parts],
-                                           self.s.d["concepts"], self.s.d["feedback"])
+                                           self.s.d["concepts"], self.s.d["feedback"], about=self.s.d["about"])
         self.source_text = self.request_text   # kept to check Gemini's snippets against, also after a fix round
         self.fix_rounds = 0
         self.fallback = None
@@ -336,6 +336,17 @@ class App:
         self.button("Add a folder", add, not self.s.d["folders"], row)
         if self.s.d["folders"]:
             self.button("Done", self.home, True, row)
+        self.text("What do you do? (optional, so lessons use examples from your world)", size=9)
+        about = tk.StringVar(value=self.s.d["about"])
+
+        def keep_about(*_):
+            self.s.d["about"] = about.get().strip()[:200]
+            self.s.save()
+        box = tk.Entry(self.body, textvariable=about, font=font(10), bg="white", fg=INK, relief="solid", bd=1)
+        box.pack(fill="x", ipady=px(4))
+        box.bind("<FocusOut>", keep_about)
+        box.bind("<Return>", keep_about)
+        box.bind("<Destroy>", keep_about)
         var = tk.BooleanVar(value=autostart_enabled())
         tk.Checkbutton(self.body, text="Start quietly when I log in (so the phone can always pick up lessons)",
                        variable=var, command=lambda: set_autostart(var.get()), bg=PAPER, fg=INK,

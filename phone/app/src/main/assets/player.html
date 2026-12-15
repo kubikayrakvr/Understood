@@ -187,6 +187,13 @@ window.back = () => {
 
 // Gemini has no way for another app to open a temporary chat, so this only reminds you to tap it.
 const temporary = () => localStorage.temp !== "off";
+// With the helper on, Understood does the tapping in Gemini and comes back by itself.
+const auto = () => !!N.auto && N.auto() === "on";
+const about = () => localStorage.about ?? (JSON.parse(N.status()).computers.find(c => c.about) || {}).about ?? "";
+function askLessons(req) {
+  req = Lesson.withAbout(req, about());
+  if (auto()) N.askAuto(req, temporary()); else ask(req);
+}
 function ask(text) {
   N.ask(text);
   if (temporary()) N.say("Tap the dotted pencil at the top first (temporary chat)");
@@ -280,7 +287,7 @@ function home() {
 }
 
 /* ------------------------------------------------------------ learning without new code */
-const STARTERS = ["Why a robot needs feedback to move straight", "How attention decides which words matter", "Why models need a separate test set"];
+const STARTERS = ["Why caches make programs fast, and sometimes wrong", "How attention decides which words matter", "How two programs sharing data trip over each other"];
 const tried = () => { try { return JSON.parse(localStorage.topics || "[]"); } catch (e) { return []; } };
 
 // Lessons about your own code carry the files they came from; the rest are general.
@@ -326,7 +333,7 @@ function learn(s) {
   const req = s.job ? s.job.request : Lesson.topicRequest(token, s.t, { covered: lessons.map(l => l.title) });
   setPending({ pc: s.job ? s.job.pc : (pcs[0] && pcs[0].id) || "", token, files: s.job ? s.job.files : [], round: 0, at: Date.now(), about: s.t, topic: s.job ? "" : s.t, req });
   if ($(".sheet")) $(".sheet").remove();
-  ask(req);
+  askLessons(req);
   home();
 }
 const newToken = () => "U" + Array.from({ length: 8 }, () => "0123456789ABCDEF"[Math.floor(Math.random() * 16)]).join("");
@@ -367,7 +374,7 @@ function jobCard(job) {
          <p class="fine" style="margin:0 0 14px">Tap a file to leave it out${job.pcName ? " · on " + esc(job.pcName) : ""}</p>`}
     <div id="focusbox">${localStorage.focus ? `<input id="focus" value="${esc(localStorage.focus)}">` : `<button class="linkish" id="addfocus" style="padding:0 0 14px">Something specific you want to understand?</button>`}</div>
     <button class="primary" id="make">Make lessons with Gemini</button>
-    <p class="fine">Gemini opens with everything ready. Send it, tap Copy under its reply, and come back here.</p>
+    <p class="fine">${auto() ? "Takes a minute or two in Gemini, then your lesson opens by itself." : "Gemini opens with everything ready. Send it, tap Copy under its reply, and come back here."}</p>
     <button class="linkish" id="skipjob">Not interested in this code</button></div>`;
 }
 
@@ -407,6 +414,12 @@ function pendingCard(p) {
       <button class="primary" id="fix">Send the fix to Gemini</button>
       <button class="linkish" id="cancel">Forget it for now</button></div>`;
   }
+  if (auto()) return `<div class="kicker">Over to Gemini</div><div class="make active">
+    <h2>Not finished yet</h2>
+    ${p.about || p.files.length ? `<p class="files">${esc(p.about || fileList(p.files))}</p>` : ""}
+    <p class="mute">Gemini has to stay on screen while it writes. If you already copied its reply, tap Paste reply.</p>
+    <div class="row"><button class="primary" id="regem">Start again</button><button class="ghost" id="paste">Paste reply</button></div>
+    ${p.keep ? `<button class="linkish" id="keep">Use the first version instead</button>` : `<button class="linkish" id="cancel">Cancel</button>`}</div>`;
   return `<div class="kicker">Over to Gemini</div><div class="make active">
     <h2>${p.fixSent ? "Waiting for the corrected reply" : "Waiting for Gemini's reply"}</h2>
     ${p.after ? `<p class="files">A new lesson after “${esc(p.after)}”</p>` : ""}
@@ -414,6 +427,7 @@ function pendingCard(p) {
     <ol>${temporary() ? `<li>In Gemini, tap the <b>dotted pencil</b> at the top right, then send.</li>` : `<li>Send the request in Gemini.</li>`}<li>Tap <b>Copy</b> under its reply.</li><li>Come back here. I'll pick it up.</li></ol>
     <div class="row"><button class="primary" id="paste">Paste reply</button><button class="ghost" id="regem">Open Gemini</button></div>
     <p class="fine">If Gemini opened empty, paste: the request is on your clipboard.</p>
+    ${N.auto ? `<button class="linkish" id="auto">Do these steps for me</button>` : ""}
     ${p.keep ? `<button class="linkish" id="keep">Use the first version instead</button>` : `<button class="linkish" id="cancel">Cancel</button>`}</div>`;
 }
 
@@ -435,7 +449,7 @@ function wire(job, pend) {
     const files = job.files.filter(f => !leaveOut.off.has(f));
     const req = buildRequest(job, focus);
     setPending({ pc: job.pc, token: job.token, files, round: 0, at: Date.now(), req });
-    ask(req);
+    askLessons(req);
     localStorage.removeItem("focus");
     home();
   });
@@ -449,8 +463,9 @@ function wire(job, pend) {
     $("#yes").onclick = () => { d.remove(); N.skip(job.pc, job.token); localStorage.used = JSON.stringify(used().concat(job.token).slice(-50)); home(); };
   });
   on("paste", () => tryReply(N.clipboard(), true));
-  on("regem", () => { const p = pending(), j = JSON.parse(N.jobs()).find(x => x.token === p.token); ask(p.fixSent ? p.fix : p.req || (j ? j.request : "")); });
-  on("fix", () => { const p = pending(); p.fixSent = true; setPending(p); ask(p.fix); home(); });
+  on("regem", () => { const p = pending(), j = JSON.parse(N.jobs()).find(x => x.token === p.token); askLessons(p.fixSent ? p.fix : p.req || (j ? j.request : "")); });
+  on("fix", () => { const p = pending(); p.fixSent = true; setPending(p); askLessons(p.fix); home(); });
+  on("auto", autoSheet);
   on("cancel", () => { setPending(null); home(); });
   on("keep", () => { const p = pending(), r = Lesson.parse(p.keep); keepLessons(p, r.made, r.problems); });
 }
@@ -482,7 +497,7 @@ function tryReply(text, manual) {
   const issues = made.length ? Lesson.qualityIssues(made) : [];
   if (issues.length && !p.keep && !p.round) {   // usable, but worth one try to improve
     Object.assign(p, { keep: body, round: 1, fix: Lesson.fixRequest(p.token, issues, body), fixSent: false, problems: issues });
-    setPending(p); home();
+    setPending(p); home(); fixByItself();
     return;
   }
   if (!made.length) {
@@ -493,10 +508,16 @@ function tryReply(text, manual) {
         "Nothing is lost. Try again later; it usually works on a fresh go.");
     }
     Object.assign(p, { fix: Lesson.fixRequest(p.token, problems, body), fixSent: false, problems });
-    setPending(p); home();
+    setPending(p); home(); fixByItself();
     return;
   }
   keepLessons(p, made, problems);
+}
+
+function fixByItself() {
+  if (!auto()) return;
+  N.say("The reply needs another go. Asking Gemini to improve it.");
+  $("#fix").click();
 }
 
 function keepLessons(p, made, problems) {
@@ -522,6 +543,23 @@ function message(title, items, note) {
   $("#ok").onclick = () => d.remove();
 }
 
+/* ------------------------------------------------------------ the Gemini helper */
+function autoSheet() {
+  const d = document.createElement("div"); d.className = "sheet"; d.id = "autosheet";
+  const locked = N.auto() === "locked";
+  d.innerHTML = `<div><h2 style="margin-top:0">Let Understood do the tapping</h2>
+    <p class="mute">After you tap a button that makes lessons, it presses Send and Copy in Gemini and brings you back. Keep Gemini on screen meanwhile.</p>
+    <p class="mute">Android will warn that this gives full control of your screen, because it has one permission for all such helpers. Understood only uses it in Gemini, and only after you ask for lessons.</p>
+    <p class="mute">Google may not like automated tapping in its apps, so this is your call. You can turn it off in the same place.</p>
+    <ol><li>Tap the button below.</li><li>Find <b>Understood: Gemini helper</b>, often under “Downloaded apps”.</li><li>Turn it on and come back.</li></ol>
+    <button class="primary" id="aon">Open settings</button>
+    ${locked ? `<p class="fine">Greyed out? Try it once, then open <button class="linkish" id="ainfo" style="display:inline;width:auto;padding:0">App info</button>, tap ⋮ at the top right and choose “Allow restricted settings”.</p>` : ""}</div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  $("#aon").onclick = () => N.autoSettings();
+  if (locked) $("#ainfo").onclick = () => N.appSettings();
+}
+
 /* ------------------------------------------------------------ computers */
 function computers() {
   const pcs = JSON.parse(N.status()).computers;
@@ -529,13 +567,18 @@ function computers() {
   d.innerHTML = `<div><h2 style="margin-top:0">Your computers</h2>
     ${pcs.map(c => `<div class="pcrow"><div><div>${esc(c.name)}</div><div class="s">checked ${ago(c.lastSync)}${c.host ? " · " + esc(c.host) + (c.port && c.port !== 47820 ? ":" + c.port : "") : ""}</div></div><button data-id="${esc(c.id)}">Forget</button></div>`).join("")}
     <div class="row" style="display:flex;gap:10px;margin-top:16px"><button class="primary" id="now" style="flex:1">Check now</button><button class="ghost" id="add" style="flex:1;margin:0">Add another</button></div>
-    <label class="opt"><input type="checkbox" id="temp" ${temporary() ? "checked" : ""}><span>Remind me to use a temporary chat in Gemini<br><span class="mute small">Keeps lessons out of your chat history</span></span></label></div>`;
+    <label class="opt"><input type="checkbox" id="temp" ${temporary() ? "checked" : ""}><span>${auto() ? "Use" : "Remind me to use"} a temporary chat in Gemini<br><span class="mute small">Keeps lessons out of your chat history</span></span></label>
+    ${N.auto ? `<button class="linkish" id="auto2" style="padding:16px 0 0">${auto() ? "Gemini helper is on · Settings" : "Do the Gemini steps for me"}</button>` : ""}
+    <p class="small" style="margin:20px 0 6px">What do you do? <span class="mute">Lessons use examples from your world.</span></p>
+    <input id="about" maxlength="200" placeholder="e.g. I study biology and build web apps" value="${esc(about())}"></div>`;
   d.onclick = e => { if (e.target === d) d.remove(); };
   document.body.append(d);
   d.querySelectorAll(".pcrow button").forEach(b => b.onclick = () => {
     if (b.dataset.sure) { N.forget(b.dataset.id); d.remove(); home(); toast("Forgotten. Its lessons stay on this phone."); }
     else { b.dataset.sure = "1"; b.textContent = "Tap again to forget"; }
   });
+  $("#about").onchange = e => { localStorage.about = e.target.value.trim(); };
+  if ($("#auto2")) $("#auto2").onclick = () => { d.remove(); auto() ? N.autoSettings() : autoSheet(); };
   $("#temp").onchange = e => { localStorage.temp = e.target.checked ? "on" : "off"; if (view.name === "home") home(); };
   $("#now").onclick = () => { d.remove(); N.sync(); home(); };
   $("#add").onclick = () => { d.remove(); connect(); };
@@ -666,7 +709,7 @@ function moreSheet(l, kind) {
   const d = document.createElement("div"); d.className = "sheet";
   d.innerHTML = `<div><h2 style="margin-top:0">${kind === "deeper" ? "Go deeper" : "Explain it differently"}</h2>
     <p class="mute small">${kind === "deeper" ? "A new lesson on the next idea this one leads to." : "A new lesson on the same idea from another angle, in smaller steps, spending longer where you hesitated."}</p>
-    <input id="note" placeholder="${kind === "deeper" ? "Optional: e.g. how this works in a real robot" : "Optional: e.g. the part about the bias correction"}">
+    <input id="note" placeholder="${kind === "deeper" ? "Optional: e.g. how this is used in practice" : "Optional: e.g. the part about the bias correction"}">
     <button class="primary" id="mk" style="margin-top:12px">Make it with Gemini</button></div>`;
   d.onclick = e => { if (e.target === d) d.remove(); };
   document.body.append(d);
@@ -679,7 +722,7 @@ function moreSheet(l, kind) {
     const req = Lesson.followupRequest(token, l, kind, { struggled, note: $("#note").value.trim(), covered: lessons.filter(x => x !== l).map(x => x.title) });
     setPending({ pc: l.from || (pcs[0] && pcs[0].id) || "", token, files: (l.source || "").split(", ").filter(Boolean), round: 0, at: Date.now(), after: l.title, req });
     d.remove();
-    ask(req);
+    askLessons(req);
     home();
   };
 }
@@ -807,7 +850,7 @@ window.onPaired = json => {
 };
 
 // Coming back to the app: refresh, and quietly pick up anything new (on the bus the computer isn't there; that's fine).
-window.resumed = () => { if (view.name === "home") { home(); if (JSON.parse(N.status()).computers.length) N.quietSync(); } };
+window.resumed = () => { if (auto() && $("#autosheet")) { $("#autosheet").remove(); toast("The helper is on"); } if (view.name === "home") { home(); if (JSON.parse(N.status()).computers.length) N.quietSync(); } };
 home();
 if (JSON.parse(N.status()).computers.length) N.quietSync();
 </script>

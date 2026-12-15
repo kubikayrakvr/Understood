@@ -112,7 +112,8 @@ public class MainActivity extends Activity {
                     JSONObject p = pcs.getJSONObject(i);
                     out.put(new JSONObject().put("id", p.optString("id")).put("name", p.optString("name"))
                             .put("host", p.optString("host")).put("port", p.optInt("port", Link.DEFAULT_PORT))
-                            .put("lastSync", p.optLong("lastSync", 0)).put("appVersion", p.optLong("appVersion", 0)));
+                            .put("lastSync", p.optLong("lastSync", 0)).put("appVersion", p.optLong("appVersion", 0))
+                            .put("about", p.optString("about")));
                 }
                 return new JSONObject().put("computers", out).put("syncing", syncing).put("version", version()).toString();
             } catch (JSONException e) { return "{\"computers\":[],\"syncing\":false}"; }
@@ -241,7 +242,24 @@ public class MainActivity extends Activity {
         }
 
         /** Hand a question to Gemini, with the lesson step as context. */
-        @JavascriptInterface public void ask(String text) {
+        @JavascriptInterface public void ask(String text) { toGemini(text, false, false); }
+
+        /** The same for a lesson request, and the helper (if it's on) does the tapping there. */
+        @JavascriptInterface public void askAuto(String text, boolean temporary) { toGemini(text, true, temporary); }
+
+        /** "on", "off", or "locked" where Android wants an extra yes for apps installed outside a store. */
+        @JavascriptInterface public String auto() { return Helper.on() ? "on" : Build.VERSION.SDK_INT >= 33 ? "locked" : "off"; }
+
+        @JavascriptInterface public void autoSettings() {
+            runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        }
+
+        @JavascriptInterface public void appSettings() {
+            runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()))));
+        }
+
+        private void toGemini(String text, boolean auto, boolean temporary) {
             runOnUiThread(() -> {
                 ClipboardManager cm = getSystemService(ClipboardManager.class);
                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Question for Gemini", text));
@@ -249,6 +267,7 @@ public class MainActivity extends Activity {
                         .putExtra(Intent.EXTRA_TEXT, text).setPackage("com.google.android.apps.bard");
                 try {
                     startActivity(send);
+                    if (auto) Helper.start(text, temporary);
                 } catch (ActivityNotFoundException e) {
                     Toast.makeText(MainActivity.this, "Copied. Paste it into Gemini.", Toast.LENGTH_LONG).show();
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com/app")));
