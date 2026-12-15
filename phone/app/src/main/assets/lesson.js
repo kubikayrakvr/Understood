@@ -156,6 +156,49 @@
   const S = (v, limit) => typeof v === "string" && v.trim().length > 0 && v.length <= limit;
   const close = (a, b) => Math.abs(a - b) <= Math.max(1e-6 * Math.max(Math.abs(a), Math.abs(b)), 1e-9);
 
+  // Fit a piece of code to a phone screen: no blank lines, no line numbers, no shared indent, at most 12 lines.
+  function snippet(code) {
+    const rows = code.split("\n").map(r => r.replace(/^L\d+ {1,2}/, "").replace(/\t/g, "    ").replace(/ +$/, "")).filter(Boolean);
+    if (!rows.length) return "";
+    const indent = Math.min(...rows.map(r => r.length - r.replace(/^ +/, "").length)), out = [];
+    let size = 0;
+    for (const r of rows.slice(0, 12)) {
+      size += r.length - indent + 1;
+      if (size > 900) break;
+      out.push(r.slice(indent));
+    }
+    return out.join("\n");
+  }
+
+  const NOT_EXACT = "An example, not your exact code";
+  const bare = line => line.replace(/(#|\/\/|;\s).*$/, "").replace(/\s+/g, "");
+
+  // Label each snippet with where it is in the source we sent, so invented code can't pass for mine.
+  function markCode(made, request) {
+    const files = [];
+    for (const m of request.matchAll(/^FILE (.+?)(?: \([^\n]*\))?, numbered lines[^\n]*\n<source>\n([\s\S]*?)\n<\/source>/gm)) {
+      const at = new Map();
+      for (const row of m[2].split("\n")) {
+        const r = /^L(\d+)  (.*)$/.exec(row), b = r && bare(r[2]);
+        if (b && b.length >= 4 && !at.has(b)) at.set(b, +r[1]);
+      }
+      files.push([m[1].split("/").pop(), at]);
+    }
+    if (!files.length) return;
+    for (const l of made) for (const s of l.steps) {
+      if (!s.visual || s.visual.type !== "code") continue;
+      const rows = s.visual.code.split("\n").map(bare).filter(b => b.length >= 4);
+      s.visual.where = NOT_EXACT;
+      for (const [name, at] of files) {
+        const hits = rows.filter(b => at.has(b));
+        if (rows.length && hits.length === rows.length) {   // a rearranged version isn't my code either
+          s.visual.where = `${name}, line ${at.get(hits.reduce((a, b) => b.length > a.length ? b : a))}`;   // the longest line is the least ambiguous
+          break;
+        }
+      }
+    }
+  }
+
   function visual(v, notes, n) {
     if (!v || typeof v !== "object") return null;
     const cap = S(v.caption, 140) ? v.caption : "";
@@ -170,7 +213,8 @@
       if (Array.isArray(items) && items.length >= 2 && items.length <= 5 && items.every(x => S(x, 40)))
         return { type: "flow", caption: cap, items };
     } else if (v.type === "code") {
-      if (S(v.code, 600) && (v.code.match(/\n/g) || []).length < 12) return { type: "code", caption: cap, code: v.code.trimEnd() };
+      const code = S(v.code, 6000) ? snippet(v.code) : "";
+      if (code) return { type: "code", caption: cap, code, ...(S(v.where, 120) ? { where: v.where } : {}) };
     }
     notes.push(`Step ${n}: dropped a picture that didn't make sense.`);
     return null;
@@ -261,12 +305,13 @@ your yours very much many such been being were will after before same like used 
     return out;
   }
 
-  // Worth one fix round? Only when a lesson is too short or has two or more weak spots.
+  // Worth another trip to Gemini? Only when every lesson is too short or has two or more weak spots.
   function qualityIssues(made) {
     const issues = [];
     for (const l of made) {
       const q = l.quality || [];
       if (q.some(x => x.startsWith("Only ")) || q.length >= 2) issues.push(...q.map(x => made.length > 1 ? `"${l.title}": ${x}` : x));
+      else return [];   // one good lesson is enough to get going
     }
     return issues;
   }
@@ -368,7 +413,7 @@ your yours very much many such been being were will after before same like used 
     return lesson;
   }
 
-  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues, followupRequest, topicRequest, LEARNER, METHOD, FORMAT };
+  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues, followupRequest, topicRequest, markCode, NOT_EXACT, LEARNER, METHOD, FORMAT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Lesson = api;
 })(typeof window !== "undefined" ? window : globalThis);

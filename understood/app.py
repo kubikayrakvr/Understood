@@ -55,7 +55,7 @@ class App:
         self.waiting_since = 0
         self.fix_rounds = 0
         self.fallback = None
-        self.request_text = ""
+        self.request_text = self.source_text = ""
         self.cands = []
         self.done_lesson = None
 
@@ -248,6 +248,7 @@ class App:
         self.token = "U" + secrets.token_hex(4).upper()
         self.request_text = lesson.request(self.token, [(c.label, n, src) for c, n, src in parts],
                                            self.s.d["concepts"], self.s.d["feedback"])
+        self.source_text = self.request_text   # kept to check Gemini's snippets against, also after a fix round
         self.fix_rounds = 0
         self.fallback = None
         self._copy(self.request_text)
@@ -422,6 +423,7 @@ class App:
 
     def _keep(self, made, problems):
         self.fallback = None
+        lesson.mark_code(made, self.source_text)
         source = ", ".join(sorted({c.label for c in self.cands}))[:200]
         made = [lesson.finish(l, source, i) for i, l in enumerate(made)]
         for l in made:

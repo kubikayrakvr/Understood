@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from understood import changes, lesson, scan
 from understood.net import PhoneLink
@@ -203,8 +204,9 @@ class PhoneParityTests(unittest.TestCase):
         extracts = [[req, "UTOK"], ["noise\n**UTOK**\nLESSON: x\n`END-UTOK`\n", "UTOK"],
                     [lesson.fix_request("UTOK", ["p"], text_lesson()), "UTOK"], [text_lesson(), "UTOK"],
                     [text_lesson().replace("\n", "\r"), "UTOK"], ["X\r\nUTOK\r\n" + text_lesson() + "END-UTOK\r\n", "UTOK"]]
+        marks = [code_marks()]
         out = subprocess.run(["node", str(Path(__file__).parent / "js_parity.js")],
-                             input=json.dumps({"bodies": bodies, "exprs": exprs, "extracts": extracts}),
+                             input=json.dumps({"bodies": bodies, "exprs": exprs, "extracts": extracts, "marks": marks}),
                              capture_output=True, text=True, encoding="utf8", check=True)
         js = json.loads(out.stdout)
         self.assertGreaterEqual(sum(len(x["made"]) for x in js["lessons"]), 10)   # not vacuous
@@ -222,6 +224,9 @@ class PhoneParityTests(unittest.TestCase):
                 self.assertEqual(got, want, e)
             else:
                 self.assertAlmostEqual(got, want, msg=e)
+        made, _ = lesson.parse(marks[0][0])
+        lesson.mark_code(made, marks[0][1])
+        self.assertEqual(js["marked"], [[[s.get("visual", {}).get("where") for s in l["steps"]] for l in made]])
         # The phone writes its own follow-up requests with the same teaching instructions.
         self.assertEqual(js["prompt"], {"LEARNER": lesson.LEARNER, "METHOD": lesson.METHOD, "FORMAT": lesson.FORMAT})
         self.assertIsNone(lesson.extract(js["topic"], "UFOLLOW1"))
@@ -239,7 +244,40 @@ class PhoneParityTests(unittest.TestCase):
             self.assertEqual(looks, lesson.looks_like_reply(clip))
 
 
+def code_marks():
+    """A reply that shows one real snippet (re-indented, comment changed) and one invented one, and its request."""
+    req = lesson.request("UTOK", [("a/other.py", "new file", "L1  nothing = here()"),
+                                  ("a/loop.py", "changed around line 9", "L8  def run(x):\nL9      while not ready(x):  # spin\nL10          sleep(0.1)")], [])
+    body = text_lesson(n=6, extra="STEP: Real\nTEXT: t\nCODE:\n    while not ready(x):\n\n        sleep(0.1)  # wait\n"
+                                  "STEP: Made up\nTEXT: t\nCODE:\nwhile True:\n    poll_everything()\n")
+    return [body, req]
+
+
+class CodePartTests(unittest.TestCase):
+    def test_snippets_are_traced_to_my_file_or_flagged(self):
+        body, req = code_marks()
+        (l,), _ = lesson.parse(body)
+        lesson.mark_code([l], req)
+        real, fake = l["steps"][-2]["visual"], l["steps"][-1]["visual"]
+        self.assertEqual(real["where"], "loop.py, line 9")
+        self.assertEqual(real["code"], "while not ready(x):\n    sleep(0.1)  # wait")
+        self.assertEqual(fake["where"], lesson.NOT_EXACT)
+        again, _ = lesson.check(l, balance=False)                  # survives the trip back to the computer
+        self.assertEqual(again["steps"][-2]["visual"]["where"], "loop.py, line 9")
+
+    def test_code_requests_end_with_the_code_part_and_size(self):
+        for kw, srcs in (({}, 1), ({}, 2), ({"older": True}, 1)):
+            req = lesson.request("UTOK", [(f"a/{i}.py", "", "L1  x = 1") for i in range(srcs)], [], **kw)
+            self.assertIn("FROM THE IDEA TO MY CODE", req)
+            self.assertGreater(req.index("HOW MUCH TO WRITE"), req.rindex("</source>"))
+
+
 class QualityTests(unittest.TestCase):
+    def test_one_good_lesson_saves_the_trip(self):
+        made, _ = lesson.parse(text_lesson("Thin", n=5) + text_lesson("Full", n=7))
+        self.assertEqual(lesson.quality_issues(made), [])
+        self.assertTrue(lesson.quality_issues(made[:1]))
+
     def test_long_right_answer_and_giveaway_are_flagged(self):
         long_right = text_lesson(n=7).replace("RIGHT: The flag", "RIGHT: The flag, because the device sets it only after the data is latched", 2)
         (l,), _ = lesson.parse(long_right)
@@ -414,6 +452,9 @@ class PhoneLinkTests(unittest.TestCase):
         self.assertEqual(len(r["explore"]), 1)            # ...but one old file; its copy and the test don't count
         offer = r["explore"][0]
         self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [offer])   # stable
+        with mock.patch("understood.jobs.WORDING", "newer"):      # better instructions: written again...
+            self.assertNotEqual(self.http("GET", "/lessons", token=tok)[1]["explore"][0]["token"], offer["token"])
+        # ...while a reply to the old one, already on its way, still counts
         (made,), _ = lesson.parse(text_lesson("Why errors fade"))
         self.http("POST", "/made", token=tok, body={"token": offer["token"], "lessons": [lesson.finish(made, "old/pid.py")]})
         self.assertEqual(self.http("GET", "/lessons", token=tok)[1]["explore"], [])

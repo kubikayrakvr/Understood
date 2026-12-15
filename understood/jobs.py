@@ -8,10 +8,13 @@ import json
 import re
 import secrets
 import time
+from pathlib import Path
 
 from . import changes, lesson
 
 KEEP_DAYS = 30
+# Prepared requests are written again when the instructions to Gemini change, not only when the code does.
+WORDING = hashlib.sha256((Path(lesson.__file__).read_bytes())).hexdigest()[:8]
 
 
 def current(state) -> dict | None:
@@ -22,7 +25,7 @@ def current(state) -> dict | None:
             if state.d.pop("job", None) is not None:
                 state.save()
             return None
-        key = hashlib.sha256("|".join(f"{c.path}:{c.file.digest}" for c in cands).encode()).hexdigest()[:16]
+        key = hashlib.sha256("|".join([WORDING] + [f"{c.path}:{c.file.digest}" for c in cands]).encode()).hexdigest()[:16]
         job = state.d.get("job")
         if job and job.get("key") == key:
             rec = _load(state, job["token"])
@@ -50,7 +53,7 @@ def explore(state) -> list[dict]:
         before, now, out = state.d.get("explore") or {}, {}, []
         for c in changes.older(state.d["folders"], state.d["taught"]):
             old = before.get(c.path) or {}
-            rec = _load(state, old.get("token", "")) if old.get("digest") == c.file.digest else None
+            rec = _load(state, old.get("token", "")) if old.get("digest") == c.file.digest and old.get("wording") == WORDING else None
             if not rec:
                 parts = changes.bundle([c])
                 if not parts:
@@ -61,7 +64,7 @@ def explore(state) -> list[dict]:
                                                   state.d["feedback"], older=True),
                        "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]}}}
                 (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
-            now[c.path] = {"token": rec["token"], "digest": c.file.digest}
+            now[c.path] = {"token": rec["token"], "digest": c.file.digest, "wording": WORDING}
             out.append(public(rec))
         if now != before:
             state.d["explore"] = now

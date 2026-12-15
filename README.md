@@ -22,7 +22,7 @@ Do this on each computer you code on (Windows or Linux). One phone can connect t
 **On your phone (anywhere, e.g. on the bus).** When your computer has new code, the phone picks up a
 ready-made request the next time it's on the same Wi-Fi (and tells you once). Tap **Make lessons with Gemini**:
 the Gemini app opens with everything filled in. Send it, tap **Copy** under the reply, and come back.
-The lessons are ready right away; they go back to your computer the next time you're home.
+The first lesson opens by itself; they go back to your computer the next time you're home.
 
 **On your computer.** Click **Make lessons**. Everything you changed since last time goes into one request
 (up to the 6 most recent files), and Gemini picks 1-3 ideas worth learning. Gemini opens in your browser with
@@ -37,9 +37,15 @@ one round to improve it, or you can keep it as it is.
 what you want to understand. **Not interested in this code** skips it until it changes again. While learning,
 **Too easy** / **Confusing** under a step tells future requests how to pitch the next lessons.
 
-**No new code?** The phone's **Keep learning** card suggests up to three things: ideas your finished lessons lead
-to, code you've had for a while but never studied, or any topic you type. One trip to Gemini brings back a
-short series, taken in order. Topics work without the computer.
+**Two tabs (phone).** **Your code** holds lessons made from your files; **General** holds lessons on topics.
+A dot on the other tab means something is waiting there.
+
+- *Your code*: lessons start with the idea, without code. The last few steps move to the real lines in your file:
+  recognising the idea there, the decision behind it, and whether it was a good one. Each snippet is labelled with
+  its file and line; if Gemini changed the lines, it says **An example, not your exact code**.
+  With no new code, the tab offers files you've had for a while but never studied.
+- *General*: pick a suggestion (ideas your finished lessons lead to) or type any topic. One trip to Gemini brings
+  back a short series, taken in order. This works without the computer.
 
 **Chat history.** Gemini can't be opened straight into a temporary chat by another app, so Understood reminds
 you to tap it (the dotted pencil at the top right). Turn the reminder off by tapping the status line on the phone.

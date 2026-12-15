@@ -74,6 +74,15 @@ def feedback_block(feedback: list[dict]) -> str:
             "skip what was too easy, go slower and more concrete where I was confused.\n" + "\n".join(lines))
 
 
+CODE_PART = """\
+FROM THE IDEA TO MY CODE (how every lesson ends)
+Each lesson has two parts. The first 6 or so steps teach the idea with no code in them, following the rules above, including the new situation from rule 4. The last 3 or 4 steps move to my actual implementation, now that I have the idea to read it with. Each of those shows 3 to 8 lines copied exactly from my source under a CODE: label (leave out the L numbers; don't rename, shorten or tidy anything), and TEXT says in plain words what those lines do together, so I can follow them without knowing the syntax. In this order:
+1. Recognise it: which part of the idea these lines carry out.
+2. The decision in it: why it's done this way rather than the obvious alternative, or what would go wrong if a line were removed or moved.
+3. Judge it: an edge case it misses, a real trade-off it makes, or what I'd ask my coding agent to change and what else that would affect. If the code is fine as it is, say so; don't invent bugs.
+This is still not a syntax quiz: never ask what a keyword or a function call does."""
+
+
 def request(token: str, sources: list[tuple[str, str, str]], covered: list[str], feedback: list | None = None,
             older: bool = False) -> str:
     """sources: (label, what changed, numbered excerpt) per file. older: code I have but never studied."""
@@ -83,13 +92,15 @@ def request(token: str, sources: list[tuple[str, str, str]], covered: list[str],
         f"Between them write only lessons in the format described below.",
         "WHO I AM\n" + LEARNER,
         METHOD,
-        ("HOW MANY LESSONS\nThese are the files I changed recently. Find the ideas worth understanding across "
-         "them and write one lesson per distinct idea: 1 to 3 lessons. If the changes share one idea, write one "
-         "lesson. Skip trivial changes.") if many else
-        ("This is code I've had for a while and never really studied. Find the ideas in it most worth understanding."
-         if older else "Write one lesson."),
+        CODE_PART,
         FORMAT,
     ]
+    if older:
+        parts.append("This is code I've had for a while and never really studied. Find the ideas in it most worth "
+                     "understanding.")
+    elif many:
+        parts.append("These are the files I changed recently. Find the ideas worth understanding across them, and skip "
+                     "trivial changes.")
     if covered:
         parts.append("Ideas I've already had lessons on (pick different ones, or go one level deeper): "
                      + "; ".join(covered[-12:]) + ".")
@@ -98,12 +109,14 @@ def request(token: str, sources: list[tuple[str, str, str]], covered: list[str],
     for label, note, src in sources:
         head = f"FILE {label}" + (f" ({note})" if note else "")
         parts.append(f"{head}, numbered lines, some lines removed for privacy\n<source>\n{src}\n</source>")
-    if older:   # last, because Gemini thins a series out to one step per lesson unless the size is the final word
-        parts.append("HOW MUCH TO WRITE\nWrite exactly 2 lessons on the two ideas most worth understanding here, in the "
-                     "order I should take them. Every lesson is a full one with 7 to 10 STEP blocks (STEP, TEXT, ASK, "
-                     "RIGHT, WRONG, HINT, REVEAL), then its TAKEAWAY and TOPIC lines. So your reply has at least 14 STEP: "
-                     "lines in all. My app rejects any lesson with fewer than 6 steps, so write each one out in full "
-                     "before starting the next.")
+    # Last, because Gemini thins lessons out to a few steps unless the size is the final word.
+    how_many = ("Write exactly 2 lessons, on the two ideas most worth understanding here, in the order I should take them."
+                if older else "Write 1 or 2 lessons: one per idea that is really worth it, in the order I should take them."
+                if many else "Write one lesson.")
+    parts.append(f"HOW MUCH TO WRITE\n{how_many} Every lesson is a full one with 9 to 12 STEP blocks: about 6 to 8 on the "
+                 "idea, then 3 or 4 with CODE: lines from my source. Most steps have TEXT, ASK, RIGHT, WRONG, HINT and "
+                 "REVEAL. After the steps come its TAKEAWAY and TOPIC lines. My app rejects a lesson with fewer than 6 "
+                 "steps, so write each one out in full before starting the next.")
     return "\n\n".join(parts)
 
 
@@ -309,6 +322,56 @@ def _s(v, limit):
     return isinstance(v, str) and 0 < len(v.strip()) <= limit
 
 
+def _snippet(code: str) -> str:
+    """Fit a piece of code to a phone screen: no blank lines, no line numbers, no shared indent, at most 12 lines."""
+    rows = [re.sub(r"^L\d+ {1,2}", "", r).replace("\t", "    ").rstrip(" ") for r in code.split("\n")]
+    rows = [r for r in rows if r.strip(" ")]
+    if not rows:
+        return ""
+    indent = min(len(r) - len(r.lstrip(" ")) for r in rows)
+    out, size = [], 0
+    for r in rows[:12]:
+        size += len(r) - indent + 1
+        if size > 900:
+            break
+        out.append(r[indent:])
+    return "\n".join(out)
+
+
+NOT_EXACT = "An example, not your exact code"
+
+
+def _bare(line: str) -> str:
+    """A line of code without spaces or a trailing comment, for comparing."""
+    return re.sub(r"\s+", "", re.sub(r"(#|//|;\s).*$", "", line))
+
+
+def mark_code(made: list[dict], request_text: str):
+    """Label each snippet with where it is in the source we sent, so invented code can't pass for mine."""
+    files = []
+    for m in re.finditer(r"^FILE (.+?)(?: \([^\n]*\))?, numbered lines[^\n]*\n<source>\n(.*?)\n</source>", request_text, re.M | re.S):
+        at = {}
+        for row in m.group(2).split("\n"):
+            r = re.match(r"L(\d+)  (.*)$", row)
+            if r and len(_bare(r.group(2))) >= 4:
+                at.setdefault(_bare(r.group(2)), int(r.group(1)))
+        files.append((m.group(1).split("/")[-1], at))
+    if not files:
+        return
+    for l in made:
+        for s in l["steps"]:
+            v = s.get("visual") or {}
+            if v.get("type") != "code":
+                continue
+            rows = [b for b in map(_bare, v["code"].split("\n")) if len(b) >= 4]
+            v["where"] = NOT_EXACT
+            for name, at in files:
+                hits = [b for b in rows if b in at]
+                if rows and len(hits) == len(rows):   # a rearranged version isn't my code either
+                    v["where"] = f"{name}, line {at[max(hits, key=len)]}"   # the longest line is the least ambiguous
+                    break
+
+
 def _visual(v, notes, n):
     if not isinstance(v, dict):
         return None
@@ -326,9 +389,12 @@ def _visual(v, notes, n):
         if isinstance(items, list) and 2 <= len(items) <= 5 and all(_s(x, 40) for x in items):
             return {"type": "flow", "caption": cap, "items": items}
     elif t == "code":
-        code = v.get("code")
-        if _s(code, 600) and code.count("\n") < 12:
-            return {"type": "code", "caption": cap, "code": code.rstrip()}
+        code = _snippet(v.get("code")) if _s(v.get("code"), 6000) else ""
+        if code:
+            out = {"type": "code", "caption": cap, "code": code}
+            if _s(v.get("where"), 120):
+                out["where"] = v["where"]
+            return out
     notes.append(f"Step {n}: dropped a picture that didn't make sense.")
     return None
 
@@ -438,12 +504,14 @@ def _quality(steps: list[dict]) -> list[str]:
 
 
 def quality_issues(made: list[dict]) -> list[str]:
-    """Worth one fix round? Only when a lesson is too short or has two or more weak spots."""
+    """Worth another trip to Gemini? Only when every lesson is too short or has two or more weak spots."""
     issues = []
     for l in made:
         q = l.get("quality") or []
         if any(x.startswith("Only ") for x in q) or len(q) >= 2:
             issues += [f'"{l["title"]}": {x}' if len(made) > 1 else x for x in q]
+        else:
+            return []   # one good lesson is enough to get going
     return issues
 
 
