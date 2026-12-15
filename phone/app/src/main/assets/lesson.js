@@ -472,6 +472,41 @@ your yours very much many such been being were will after before same like used 
     }
   }
 
+  // Saying it in your own words: Gemini points out what you have, what's missing and what's wrong.
+  function explainRequest(token, l, mine, about) {
+    const lesson = [l.brief, ...l.steps.map(s => [s.text, s.ask && `Question: ${s.ask} Answer: ${s.choices[s.answer]}.`, s.reveal].filter(Boolean).join(" ")), l.recap].filter(Boolean).join("\n");
+    return [
+      `Put ${token} alone on the first line and END-${token} alone on the last line. Between them write only the lines described below.`,
+      who(about),
+      `I just did this lesson and tried to explain its idea in my own words. Tell me how well I understood it.\n\nTHE LESSON: ${l.title}\n<lesson>\n${lesson.slice(0, 9000)}\n</lesson>\n\nMY EXPLANATION\n<mine>\n${String(mine).replace(/<\/?mine>/g, "").slice(0, 1500)}\n</mine>`,
+      "HOW TO JUDGE\nJudge the understanding, not the wording, grammar, language or length; I typed or dictated this on a phone. Be honest: if I only repeated words without showing why it works, say so. Don't count something as missing unless the idea doesn't hold without it. " +
+      "Use short sentences and everyday words, and the lesson's own example. Answer in the language I explained it in.",
+      "REPLY FORMAT\nPlain text lines with these labels, inside one code block. No Markdown.\nGOT: one thing I clearly understood (1-3 of these lines; leave out if there's none)\nMISSING: one important thing I left out, explained in one or two sentences (0-2 of these lines)\nWRONG: one thing I got wrong, and what's true instead (0-2 of these lines)\nBETTER: my explanation again in 2-4 sentences, keeping my words where they were right (exactly one, on one line)",
+    ].join("\n\n");
+  }
+
+  function parseExplained(body) {
+    const out = { got: [], missing: [], wrong: [], better: "" };
+    for (const raw of lines(body).split("\n")) {
+      const m = /^\s*(?:[-*•>]\s+)?(?:\*\*)?(GOT|MISSING|WRONG|BETTER)(?:\*\*)?\s*:\s*(?:\*\*)?\s*(.+)$/i.exec(raw);
+      if (!m) continue;
+      const k = m[1].toLowerCase(), v = unmark(m[2]).slice(0, 900);
+      if (k === "better") out.better = out.better || v; else if (out[k].length < 3) out[k].push(v);
+    }
+    return out.better || out.got.length || out.missing.length || out.wrong.length ? out : null;
+  }
+
+  // What my coding agent said about its changes, as it stands in a request; and the request without it.
+  const NOTES = /\n\nWHY MY AGENT WROTE IT\n[\s\S]*?\n<notes>\n([\s\S]*?)\n<\/notes>/;
+  const agentNotes = req => (NOTES.exec(req) || [])[1] || "";
+  // keep: names of the files whose notes stay.
+  function trimNotes(req, keep) {
+    return req.replace(NOTES, (all, text) => {
+      const left = text.split(/\n(?=\[[^\]\n]+\]\n)/).filter(b => keep.includes((/^\[([^\]\n]+)\]/.exec(b) || [])[1]));
+      return left.length ? all.replace(text, () => left.join("\n")) : "";
+    });
+  }
+
   // place: position in its series. Lists show the newest first, so later lessons get slightly older times.
   function finish(lesson, source, place) {
     const d = new Date(Date.now() - (place || 0) * 1000), p = n => String(n).padStart(2, "0");
@@ -482,7 +517,7 @@ your yours very much many such been being were will after before same like used 
     return lesson;
   }
 
-  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues, followupRequest, topicRequest, markCode, dropCut, keepPlan, NOT_EXACT, who, withAbout, LEARNER, METHOD, FORMAT };
+  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues, followupRequest, topicRequest, markCode, dropCut, keepPlan, explainRequest, parseExplained, agentNotes, trimNotes, NOT_EXACT, who, withAbout, LEARNER, METHOD, FORMAT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Lesson = api;
 })(typeof window !== "undefined" ? window : globalThis);

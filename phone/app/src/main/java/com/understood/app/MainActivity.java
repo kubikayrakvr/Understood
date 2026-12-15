@@ -139,6 +139,11 @@ public class MainActivity extends Activity {
             }).start();
         }
 
+        /** What the daily nudge may say, and when: see Nudge. */
+        @JavascriptInterface public void nudge(String json) { Nudge.update(MainActivity.this, json); }
+
+        @JavascriptInterface public void allowNotifications() { askNotifications(); }
+
         @JavascriptInterface public String jobs() { return link.jobsJson(); }
 
         @JavascriptInterface public String explore() { return link.exploreJson(); }

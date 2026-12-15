@@ -126,6 +126,10 @@ p { margin: 0 0 14px; }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 22px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--paper) 28%); }
 .dock .primary { max-width: 516px; margin: 0 auto; }
 .takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
+.notes { max-height: 38vh; overflow: auto; white-space: pre-wrap; font-size: 14px; background: var(--card); border-radius: 12px; padding: 12px; margin-bottom: 14px; }
+.said { display: flex; align-items: center; width: 100%; text-align: left; padding: 14px 2px; border-bottom: 1px solid var(--line); }
+.said .t2 { font: 600 16px/1.3 var(--sans); } .said .s { font-size: 13px; color: var(--mute); }
+.said::after { content: "›"; margin-left: auto; color: var(--teal); font-size: 22px; }
 .prose p { font-size: 18px; line-height: 1.6; margin: 0 0 16px; }
 .score { font: 400 48px var(--serif); color: var(--teal); }
 .left { margin: 0 0 16px; padding-left: 20px; color: var(--mute); font-size: 16px; } .left li { margin: 5px 0; }
@@ -277,6 +281,7 @@ function home() {
   if (job && !pend && tab === "code" && next) acts += line("newcode", "New code", esc(fileList(job.files)));
   let more = "";
   if (!idle && !pend && (tab === "general" || older.length)) more += line("learn", tab === "code" ? "Study older code" : "Learn something new");
+  if (N.nudge && localStorage.nudge === undefined && lessons.length) acts += line("nudge", "Daily nudge", "Pick the time you usually ride");
   if (acts) h += `<div class="list acts">${acts}</div>`;
   const left = groups.filter(g => !g.done && g !== here), past = groups.filter(g => g.done);
   if (left.length) h += `<div class="kicker">${tab === "code" ? "Other files" : "Other topics"}</div><div class="list">${left.map(groupRow).join("")}</div>`;
@@ -287,6 +292,8 @@ function home() {
   if (next) $("#start").onclick = () => open(next.id);
   if (next) $("#here").onclick = () => groupPage(here.key);
   wireGroups(home);
+  if ($("#nudge")) $("#nudge").onclick = nudgeSheet;
+  nudge();
   if (past.length) $("#past").onclick = () => finishedPage(tab);
   if ($("#newcode")) $("#newcode").onclick = () => jobSheet(job);
   $("#st").onclick = computers;
@@ -350,7 +357,7 @@ function learn(s) {
 const newToken = () => "U" + Array.from({ length: 8 }, () => "0123456789ABCDEF"[Math.floor(Math.random() * 16)]).join("");
 
 // Files left out of the next request, by job token.
-let leaveOut = { token: "", off: new Set() };
+let leaveOut = { token: "", off: new Set(), notes: false };
 /* ------------------------------------------------------------ lessons by file or topic */
 // Lessons made together are a second apart, the first one newest. Returns them in the order to take them.
 function batches(list) {
@@ -464,13 +471,14 @@ function removeLesson(id) {
 
 function jobCard(job) {
   const n = job.files.length;
-  if (leaveOut.token !== job.token) leaveOut = { token: job.token, off: new Set() };
+  if (leaveOut.token !== job.token) leaveOut = { token: job.token, off: new Set(), notes: false };
   return `<div class="kicker">New code</div><div class="make">
     <h2>${n === 1 ? esc(base(job.files[0])) : `${n} changed files`}</h2>
     ${n === 1 ? `<p class="files">${esc(job.files[0])}${job.pcName ? " · on " + esc(job.pcName) : ""}</p>`
       : `<div class="chips">${job.files.map((f, k) => `<button class="chip${leaveOut.off.has(f) ? " off" : ""}" data-k="${k}">${esc(base(f))}</button>`).join("")}</div>
          <p class="fine" style="margin:0 0 14px">Tap a file to leave it out${job.pcName ? " · on " + esc(job.pcName) : ""}</p>`}
     <div id="focusbox">${localStorage.focus ? `<input id="focus" value="${esc(localStorage.focus)}">` : `<button class="linkish" id="addfocus" style="padding:0 0 14px">Something specific you want to understand?</button>`}</div>
+    ${Lesson.agentNotes(job.request) ? `<button class="linkish" id="notes" style="padding:0 0 14px">${leaveOut.notes ? "Your agent's reasons are left out" : "Includes your agent's reasons · See them"}</button>` : ""}
     <button class="primary" id="make">Make lessons with Gemini</button>
     <p class="fine">${auto() ? "Takes a minute or two in Gemini, then your lesson opens by itself." : "Gemini opens with everything ready. Send it, tap Copy under its reply, and come back here."}</p>
     <button class="linkish" id="skipjob">Not interested in this code</button></div>`;
@@ -485,6 +493,7 @@ function buildRequest(job, focus) {
     const end = at2 < 0 ? -1 : req.indexOf("\n</source>", at2);
     if (end > 0) req = req.slice(0, at2) + req.slice(end + "\n</source>".length);
   }
+  req = Lesson.trimNotes(req, leaveOut.notes ? [] : job.files.filter(f => !leaveOut.off.has(f)).map(base));
   const extra = [];
   const kinds = { easy: "Too easy", confusing: "Confusing" };
   const fresh = myFeedback().filter(x => !req.includes(`"${x.step.slice(0, 90)}"`)).slice(-8);
@@ -552,6 +561,16 @@ function wire(job, pend) {
     localStorage.removeItem("focus");
     home();
   });
+  on("notes", () => {
+    const d = document.createElement("div"); d.className = "sheet";
+    d.innerHTML = `<div><h2 style="margin-top:0">Your agent's reasons</h2><p class="mute small">From your chats with Claude Code or Codex, around its changes to these files. This goes to Gemini with the code, so the lesson can explain why it was written this way.</p>
+      <div class="notes">${esc(Lesson.agentNotes(job.request))}</div><button class="primary" id="nkeep">Include it</button><button class="ghost" id="nout">Leave it out</button></div>`;
+    d.onclick = e => { if (e.target === d) d.remove(); };
+    document.body.append(d);
+    const set = out => { leaveOut.notes = out; d.remove(); $("#notes").textContent = out ? "Your agent's reasons are left out" : "Includes your agent's reasons · See them"; };
+    $("#nkeep").onclick = () => set(false);
+    $("#nout").onclick = () => set(true);
+  });
   on("skipjob", () => {
     if ($(".sheet")) $(".sheet").remove();
     const d = document.createElement("div"); d.className = "sheet";
@@ -584,6 +603,7 @@ function tryReply(text, manual) {
   const p = pending();
   if (!p) return;
   text = text || "";
+  if (p.explain) return explained(p, text, manual);
   const body = Lesson.extract(text, p.token) ?? (Lesson.looksLikeReply(text) ? text : null);
   if (!body) {
     if (manual) toast(text.includes(p.token) || /WHO I AM|FIX REQUEST/.test(text) ? "That's the request. Send it in Gemini, then copy the reply." : "Copy Gemini's reply first: the Copy button under it.");
@@ -672,6 +692,7 @@ function computers() {
     <div class="row" style="display:flex;gap:10px;margin-top:16px"><button class="primary" id="now" style="flex:1">Check now</button><button class="ghost" id="add" style="flex:1;margin:0">Add another</button></div>
     <label class="opt"><input type="checkbox" id="temp" ${temporary() ? "checked" : ""}><span>${auto() ? "Use" : "Remind me to use"} a temporary chat in Gemini<br><span class="mute small">Keeps lessons out of your chat history</span></span></label>
     ${N.auto ? `<button class="linkish" id="auto2" style="padding:16px 0 0">${auto() ? "Gemini helper is on · Settings" : "Do the Gemini steps for me"}</button>` : ""}
+    ${N.nudge ? `<button class="linkish" id="nudge2" style="padding:14px 0 0">${localStorage.nudge ? "Daily nudge around " + esc(localStorage.nudge) : "Set a daily nudge"}</button>` : ""}
     <p class="small" style="margin:20px 0 6px">What do you do? <span class="mute">Lessons use examples from your world.</span></p>
     <input id="about" maxlength="200" placeholder="e.g. I study biology and build web apps" value="${esc(about())}"></div>`;
   d.onclick = e => { if (e.target === d) d.remove(); };
@@ -681,6 +702,7 @@ function computers() {
     else { b.dataset.sure = "1"; b.textContent = "Tap again to forget"; }
   });
   $("#about").onchange = e => { localStorage.about = e.target.value.trim(); };
+  if ($("#nudge2")) $("#nudge2").onclick = () => { d.remove(); nudgeSheet(); };
   if ($("#auto2")) $("#auto2").onclick = () => { d.remove(); auto() ? N.autoSettings() : autoSheet(); };
   $("#temp").onchange = e => { localStorage.temp = e.target.checked ? "on" : "off"; if (view.name === "home") home(); };
   $("#now").onclick = () => { d.remove(); N.sync(); home(); };
@@ -801,8 +823,8 @@ function visual(v) {
 
 function finish() {
   const { l } = view, p = P(l.id);
-  p.done = true; p.step = 0;
-  schedule(l); save();
+  p.done = true; p.step = 0; localStorage.lastDone = Date.now();
+  schedule(l); save(); nudge();
   view = { name: "end" };
   const todo = x => !P(x.id).done, after = (groupOf(l)?.lessons || []).find(todo) || lessons.find(x => kindOf(x) === kindOf(l) && todo(x));
   const g = groupOf(l), more = g && !l.source && g.left.length && !g.lessons.some(todo) ? g : null;
@@ -810,6 +832,8 @@ function finish() {
   app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
     ${l.recap ? `<div class="kicker">Putting it together</div>${prose(l.recap)}<p class="mute small">${first} of ${q} right on the first try</p>` : `<div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>`}
     ${l.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${l.takeaways.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+    ${p.said ? `<button class="item go said" id="said"><div><div class="t2">What you said</div><div class="s">And what Gemini made of it</div></div></button>` : ""}
+    <button class="ghost" id="tell" style="margin-top:22px">${p.said ? "Explain it again" : "Explain it in your own words"}</button>
     <div class="kicker">Want more?</div>
     <div class="more2"><button class="ghost" id="deeper">Go deeper</button><button class="ghost" id="again">Explain it differently</button></div>
     <button class="linkish" id="rmthis" style="margin-top:18px">Remove this lesson</button>
@@ -817,6 +841,8 @@ function finish() {
   </div><div class="dock"><button class="primary" id="h">${more ? "Next: " + esc(more.left[0].name) : after ? "Next lesson" : "Back to lessons"}</button></div>`;
   $("#h").onclick = more ? () => continueTopic(more) : after ? () => { open(after.id); scrollTo(0, 0); } : home;
   if (after || more) $("#back").onclick = home;
+  $("#tell").onclick = () => tellSheet(l);
+  if ($("#said")) $("#said").onclick = () => saidPage(l);
   $("#deeper").onclick = () => moreSheet(l, "deeper");
   $("#rmthis").onclick = () => {
     const b = $("#rmthis");
@@ -847,6 +873,75 @@ function moreSheet(l, kind) {
     askLessons(req);
     home();
   };
+}
+
+/* ------------------------------------------------------------ explaining it back */
+function tellSheet(l) {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">Explain it in your own words</h2>
+    <p class="mute small">As if to a friend, in any language. A sentence or two is enough. The microphone on your keyboard works too. Gemini tells you what you have and what's missing.</p>
+    <textarea id="mine" maxlength="1500" style="height:130px" placeholder="So the idea is…">${esc(view.draft || "")}</textarea>
+    <button class="primary" id="tgo" style="margin-top:12px">Check it with Gemini</button></div>`;
+  d.onclick = e => { if (e.target === d) { view.draft = $("#mine").value; d.remove(); } };
+  document.body.append(d);
+  $("#mine").focus();
+  $("#tgo").onclick = () => {
+    const mine = $("#mine").value.trim();
+    if (mine.length < 15) return toast("Say a little more first");
+    if (pending()) { view.draft = mine; d.remove(); return toast("Finish what's waiting for Gemini first"); }
+    const token = newToken(), req = Lesson.explainRequest(token, l, mine, about());
+    setPending({ token, files: [], at: Date.now(), about: "Your explanation of “" + l.title + "”", explain: l.id, mine, req });
+    d.remove();
+    askLessons(req);
+    home();
+  };
+}
+
+function explained(p, text, manual) {
+  const cut = Lesson.extract(text, p.token), r = text === p.req ? null : Lesson.parseExplained(cut ?? (/REPLY FORMAT/.test(text) ? "" : text));
+  if (!r) { if (manual) toast("Copy Gemini's reply first: the Copy button under it."); return; }
+  const l = lessons.find(x => x.id === p.explain);
+  setPending(null);
+  if (!l) return home();
+  P(l.id).said = { mine: p.mine, at: Date.now(), ...r }; save();
+  saidPage(l);
+}
+
+function saidPage(l) {
+  const s = P(l.id).said;
+  view = { name: "said", l };
+  const part = (title, items, cls) => items.length ? `<div class="kicker">${title}</div><ul class="takeaways ${cls || ""}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  app.innerHTML = `<div class="screen"><button class="up" id="up">‹ Lessons</button><div class="kicker">${esc(l.title)}</div>
+    <h1>${s.wrong.length ? "One thing to straighten out" : s.missing.length ? "Nearly there" : "You've got it"}</h1>
+    ${part("You have", s.got)}${part("Not quite", s.wrong)}${part("Still missing", s.missing)}
+    ${s.better ? `<div class="kicker">Put together</div>${prose(s.better)}` : ""}
+    <div class="kicker">You said</div><p class="mute">${esc(s.mine)}</p>
+    ${s.wrong.length || s.missing.length ? `<div class="more2"><button class="ghost" id="again2">Try again</button><button class="ghost" id="diff">Explain it differently</button></div>` : ""}
+    </div><div class="dock"><button class="primary" id="h">Done</button></div>`;
+  $("#up").onclick = $("#h").onclick = home;
+  if ($("#again2")) { $("#again2").onclick = () => tellSheet(l); $("#diff").onclick = () => moreSheet(l, "again"); }
+  scrollTo(0, 0);
+}
+
+/* ------------------------------------------------------------ the daily nudge */
+// Keeps the phone's one daily notification true: what's ready, and whether you already learned today.
+function nudge() {
+  if (!N.nudge) return;
+  const l = lessons.find(x => !P(x.id).done && P(x.id).step > 0) || lessons.find(x => !P(x.id).done);
+  const due = Object.values(progress._r || {}).map(v => v.due).filter(Boolean);
+  N.nudge(JSON.stringify({ time: localStorage.nudge || "", lesson: l ? l.title : "", minutes: l ? minutes(l) : 0, reviewAt: due.length ? Math.min(...due) : 0, lastDone: +localStorage.lastDone || 0 }));
+}
+function nudgeSheet() {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">When do you usually ride?</h2>
+    <p class="mute">One notification a day around then, only when a lesson or review is ready and you haven't learned yet that day. If you ignore four in a row, it stops until you open the app.</p>
+    <input type="time" id="ntime" value="${esc(localStorage.nudge || "08:00")}"><button class="primary" id="nset" style="margin-top:12px">Nudge me</button>
+    <button class="linkish" id="noff" style="margin-top:12px">${localStorage.nudge ? "Turn it off" : "No thanks"}</button></div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  const set = v => { localStorage.nudge = v; d.remove(); nudge(); if (view.name === "home") home(); };
+  $("#nset").onclick = () => { const v = $("#ntime").value; if (!v) return; if (N.allowNotifications) N.allowNotifications(); set(v); toast("Around " + v + ", when something's ready"); };
+  $("#noff").onclick = () => set("");
 }
 
 /* ------------------------------------------------------------ reviews */
@@ -910,6 +1005,7 @@ function review(queue) {
     });
   }
   function end() {
+    localStorage.lastDone = Date.now(); nudge();
     view = { name: "end" };
     app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Reviewed</div><h1>${right} of ${queue.length} still there</h1>
       <p class="mute">${right === queue.length ? "Each comes back later, at longer gaps." : "The ones you missed come back tomorrow; the rest, later."}</p></div>

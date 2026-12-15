@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from understood import changes, lesson, scan
+from understood import changes, jobs, lesson, scan, why
 from understood.net import PhoneLink
 from understood.state import State
 
@@ -218,6 +218,8 @@ class PhoneParityTests(unittest.TestCase):
                    text_lesson(extra="STEP: Bad\nTEXT: t\nASK: How many?\nRIGHT: 3\nWRONG: 4\nREVEAL: r\nCALC: 2+2+2\n"),
                    text_lesson(n=2), "Sure! Here's an explanation.", reply([step(ask=f"Q{i}?") for i in range(5)]),
                    text_lesson().replace("RIGHT: The flag\n", "", 1)]
+        noted = lesson.request("UTOK", [("a/b.py", "", "L1  x = 1"), ("a/c.py", "", "L1  y = 1")], [],
+                               notes="[b.py]\nI asked: one\nThe agent said: two\n[c.py]\nThe agent said: three")
         exprs = ["3*(8-2)", "-2**2", "2**-1", "7//2", "-7//2", "-7 % 3", "1/0", "2**100", "import os", "(1+2", "1e3/4",
                  "380 // 5", "2 ×3", "8 ÷ 4", "--3", ".5*4"]
         req = lesson.request("UTOK", [("a/b.py", "new file", "L1  x = 1")], [])
@@ -226,7 +228,7 @@ class PhoneParityTests(unittest.TestCase):
                     [text_lesson().replace("\n", "\r"), "UTOK"], ["X\r\nUTOK\r\n" + text_lesson() + "END-UTOK\r\n", "UTOK"]]
         marks = [code_marks()]
         out = subprocess.run(["node", str(Path(__file__).parent / "js_parity.js")],
-                             input=json.dumps({"bodies": bodies, "exprs": exprs, "extracts": extracts, "marks": marks}),
+                             input=json.dumps({"bodies": bodies, "exprs": exprs, "extracts": extracts, "marks": marks, "noted": [[noted, ["b.py"]]]}),
                              capture_output=True, text=True, encoding="utf8", check=True)
         js = json.loads(out.stdout)
         self.assertGreaterEqual(sum(len(x["made"]) for x in js["lessons"]), 10)   # not vacuous
@@ -246,6 +248,13 @@ class PhoneParityTests(unittest.TestCase):
                 self.assertAlmostEqual(got, want, msg=e)
         made, _ = lesson.parse(marks[0][0])
         lesson.mark_code(made, marks[0][1])
+        # What my agent said can be read, trimmed to the files that stay, or left out entirely.
+        text, some, none = js["noted"][0]
+        self.assertEqual(text, "[b.py]\nI asked: one\nThe agent said: two\n[c.py]\nThe agent said: three")
+        self.assertIn("<notes>\n[b.py]\nI asked: one\nThe agent said: two\n</notes>\n\nFILE a/b.py", some)
+        self.assertEqual(none, lesson.request("UTOK", [("a/b.py", "", "L1  x = 1"), ("a/c.py", "", "L1  y = 1")], []))
+        self.assertEqual(js["said"], {"got": ["the bowl"], "missing": ["limits"], "wrong": [], "better": "So it rolls down."})
+        self.assertIsNone(js["nothing"])
         self.assertEqual(js["marked"], [[[s.get("visual", {}).get("where") for s in l["steps"]] for l in made]])
         # The phone writes its own follow-up requests with the same teaching instructions.
         self.assertEqual(js["prompt"].pop("who"), [lesson.who(), lesson.who("I study biology")])
@@ -317,6 +326,76 @@ class QualityTests(unittest.TestCase):
     def test_short_lesson_is_worth_a_fix(self):
         (l,), _ = lesson.parse(text_lesson(n=5))
         self.assertTrue(lesson.quality_issues([l])[0].startswith("Only 5 steps"))
+
+
+class AgentNotesTests(unittest.TestCase):
+    """What's taken from my coding agents' chats: only talk around edits to the file, without private parts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+        self.file = self.home / "code" / "ring.py"
+        self.cand = mock.Mock(path=str(self.file), label="code/ring.py", file=mock.Mock(mtime=time.time()))
+
+    def log(self, where, rows):
+        f = self.home / where
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n", encoding="utf-8")
+
+    @staticmethod
+    def claude(kind, content, **kw):
+        return {"type": kind, "timestamp": "2026-12-15T10:00:00Z", "message": {"role": kind, "content": content}, **kw}
+
+    def test_claude_code(self):
+        text = lambda s: [{"type": "text", "text": s}]
+        edit = lambda p: [{"type": "tool_use", "name": "Edit", "input": {"file_path": str(p)}}]
+        self.log(".claude/projects/x/a.jsonl", [
+            self.claude("user", text("My landlord called about the rent, what do I say to them?")),
+            self.claude("assistant", text("Tell them you'll pay on Friday because the bank is closed.")),
+            self.claude("user", text("<system-reminder>secret things</system-reminder>Make the buffer stop losing samples, please")),
+            self.claude("assistant", edit(self.file)),
+            self.claude("user", [{"type": "tool_result", "content": "ok"}]),
+            self.claude("assistant", text("Done. I used a ring buffer instead of a list, because a list grows without end. "
+                                          "Mail bob@example.com about it because he asked. The password is hunter2 because reasons.")),
+            self.claude("user", text("Now change the other file so that it matches")),
+            self.claude("assistant", edit(self.home / "code" / "other.py")),
+            self.claude("assistant", text("Changed the other file because you asked."))])
+        got = why.notes([self.cand], self.home)
+        self.assertEqual(got, "[ring.py]\nI asked: Make the buffer stop losing samples, please\n"
+                              "The agent said: Done. I used a ring buffer instead of a list, because a list grows without end.")
+
+    def test_codex(self):
+        item = lambda **p: {"type": "response_item", "timestamp": "2026-12-15T10:00:00Z", "payload": p}
+        self.log(".codex/sessions/2026/12/15/r.jsonl", [
+            {"type": "session_meta", "payload": {"cwd": str(self.home / "code")}},
+            item(type="message", role="user", content=[{"type": "input_text", "text": "Keep only the newest readings in memory"}]),
+            item(type="custom_tool_call", name="exec", input="*** Begin Patch\n*** Update File: ring.py\n+x = 1\n*** End Patch"),
+            item(type="message", role="assistant", content=[{"type": "output_text", "text":
+                 "I overwrite the oldest reading, so that memory stays constant however long it runs. That is the whole change."}])])
+        self.assertIn("The agent said: I overwrite the oldest reading, so that memory stays constant", why.notes([self.cand], self.home))
+
+    def test_looking_is_not_changing(self):
+        cmd = lambda c: [{"type": "tool_use", "name": "Bash", "input": {"command": c}}]
+        said = [{"type": "text", "text": "It loses samples because the index wraps too early, so the newest one is overwritten first."}]
+        for command, hit in (("cat code/ring.py", False), ("sed -i s/a/b/ code/ring.py", True), ("sed -i s/a/b/ code/spring.py", False)):
+            self.log(".claude/projects/x/a.jsonl", [self.claude("user", "Why does the buffer lose samples?"),
+                                                    self.claude("assistant", cmd(command)), self.claude("assistant", said)])
+            self.assertEqual(bool(why.notes([self.cand], self.home)), hit, command)
+
+    def test_private_parts_are_dropped(self):
+        for s in ("Call +90 532 123 45 67.", "It runs on 192.168.1.20.", "Use key AKIA1234567890ABCDEFGH12.", "See https://x.y/z.",
+                  "My student id is 20190012.", "Ada wants it."):
+            with mock.patch("understood.why._my_names", return_value="Ada|Lovelace"):
+                self.assertEqual(why.clean(s + " Fine.", 300), "Fine.", s)
+        self.assertEqual(why.clean(r"Look at C:\Users\me\One Drive - Uni\x\net.py now.", 300), "Look at net.py now.")
+
+    def test_off_unless_switched_on(self):
+        state = mock.Mock(d={"agent_notes": False})
+        with mock.patch("understood.why.notes", return_value="x") as notes:
+            self.assertEqual((jobs.agent_notes(state, []), notes.called), ("", False))
+            state.d["agent_notes"] = True
+            self.assertEqual(jobs.agent_notes(state, []), "x")
 
 
 class ChangeTests(unittest.TestCase):

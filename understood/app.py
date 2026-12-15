@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from . import changes, lesson
+from . import changes, jobs, lesson, why
 from .net import PORT, PhoneLink, lan_address
 from .scan import SourceFile, excerpt
 from .state import State
@@ -247,7 +247,8 @@ class App:
         self.cands = [c for c, _, _ in parts]
         self.token = "U" + secrets.token_hex(4).upper()
         self.request_text = lesson.request(self.token, [(c.label, n, src) for c, n, src in parts],
-                                           self.s.d["concepts"], self.s.d["feedback"], about=self.s.d["about"])
+                                           self.s.d["concepts"], self.s.d["feedback"], about=self.s.d["about"],
+                                           notes=jobs.agent_notes(self.s, self.cands))
         self.source_text = self.request_text   # kept to check Gemini's snippets against, also after a fix round
         self.fix_rounds = 0
         self.fallback = None
@@ -352,6 +353,16 @@ class App:
                        variable=var, command=lambda: set_autostart(var.get()), bg=PAPER, fg=INK,
                        activebackground=PAPER, font=font(9), wraplength=px(400), justify="left", anchor="w"
                        ).pack(anchor="w", pady=(18, 0))
+        if why.available():
+            notes = tk.BooleanVar(value=self.s.d["agent_notes"])
+
+            def keep_notes():
+                self.s.d["agent_notes"] = notes.get()
+                self.s.save()
+            tk.Checkbutton(self.body, text="Explain why my coding agent wrote it that way. Uses what was said around its "
+                           "edits in Claude Code and Codex, without private parts; it goes to Gemini with the code.",
+                           variable=notes, command=keep_notes, bg=PAPER, fg=INK, activebackground=PAPER, font=font(9),
+                           wraplength=px(400), justify="left", anchor="w").pack(anchor="w", pady=(8, 0))
 
     def phone(self):
         self.token = None

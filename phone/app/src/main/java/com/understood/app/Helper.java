@@ -309,7 +309,7 @@ public class Helper extends AccessibilityService {
     private void showPill() {
         float d = getResources().getDisplayMetrics().density;
         pill = new TextView(this);
-        pill.setText("Understood is making your lessons  ·  Stop");
+        pill.setText("Understood is working with Gemini  ·  Stop");
         pill.setTextColor(Color.WHITE);
         pill.setTextSize(14);
         pill.setPadding((int) (18 * d), (int) (11 * d), (int) (18 * d), (int) (11 * d));

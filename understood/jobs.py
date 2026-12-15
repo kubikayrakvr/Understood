@@ -10,7 +10,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import changes, lesson
+from . import changes, lesson, why
 
 KEEP_DAYS = 30
 # Prepared requests are written again when the instructions to Gemini change, not only when the code does.
@@ -18,7 +18,7 @@ WORDING = hashlib.sha256((Path(lesson.__file__).read_bytes())).hexdigest()[:8]
 
 
 def _wording(state) -> str:
-    return WORDING + hashlib.sha256(state.d["about"].encode()).hexdigest()[:4]
+    return ("N" if state.d["agent_notes"] else "") + WORDING + hashlib.sha256(state.d["about"].encode()).hexdigest()[:4]
 
 
 def current(state) -> dict | None:
@@ -38,17 +38,28 @@ def current(state) -> dict | None:
         parts = changes.bundle(cands)
         if not parts:
             return None
+        notes = agent_notes(state, [c for c, _, _ in parts])
         token = "U" + secrets.token_hex(4).upper()
         rec = {"token": token, "key": key, "created": time.time(),
                "files": [c.label for c, _, _ in parts],
                "request": lesson.request(token, [(c.label, n, s) for c, n, s in parts], state.d["concepts"],
-                                          state.d["feedback"], about=state.d["about"]),
+                                          state.d["feedback"], about=state.d["about"], notes=notes),
                "snapshot": {c.path: {"hash": c.file.digest, "source": c.file.text[:200_000]} for c, _, _ in parts}}
         (state.jobs_dir / f"{token}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
         state.d["job"] = {"token": token, "key": key}
         state.save()
         _tidy(state)
         return public(rec)
+
+
+def agent_notes(state, cands) -> str:
+    """What was said around my agents' edits to these files; "" when that's off or can't be read."""
+    if not state.d["agent_notes"]:
+        return ""
+    try:
+        return why.notes(cands)
+    except Exception:   # logs in a shape we don't know must not stop lessons
+        return ""
 
 
 def explore(state) -> list[dict]:

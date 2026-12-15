@@ -72,6 +72,18 @@ your world. It's part of the request Gemini gets. Leave it empty if you like.
 **Chat history.** Gemini can't be opened straight into a temporary chat by another app, so Understood reminds
 you to tap it (the dotted pencil at the top right). Turn the reminder off by tapping the status line on the phone.
 
+**Daily nudge (optional).** Pick the time you usually ride, and the phone sends one notification around then: only when
+a lesson or review is ready and you haven't learned yet that day. Ignore four in a row and it stops until you open the app.
+
+**Explain it in your own words.** At the end of a lesson, say the idea in a sentence or two (typed or dictated, in any
+language). Gemini tells you what you have, what's missing, and what's wrong.
+
+**Why your agent wrote it that way (optional).** Under **Folders** on the computer, let Understood use what was said
+around your coding agent's edits (Claude Code and Codex keep their chats on your computer). For files that changed, it
+takes what you asked for and how the agent explained its change, and drops sentences with names, addresses, links, keys
+or numbers that could identify you. The filter can't catch everything private, so the phone shows you the text on the
+new-code card, where you can leave it out. If you make lessons on the computer, it's in the request you paste.
+
 **Reviews.** Questions from finished lessons come back after 1, 3, 7, 16 and 35 days (a miss starts over).
 When some are due, a **Review** card shows up at the top: up to 5 questions, about a minute.
 
