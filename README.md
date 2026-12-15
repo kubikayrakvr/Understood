@@ -37,6 +37,9 @@ one round to improve it, or you can keep it as it is.
 what you want to understand. **Not interested in this code** skips it until it changes again. While learning,
 **Too easy** / **Confusing** under a step tells future requests how to pitch the next lessons.
 
+**A lesson** opens with a short introduction, asks one small question per screen around a single running example, and
+ends by tying the whole idea together.
+
 **Two tabs (phone).** **Your code** holds lessons made from your files; **General** holds lessons on topics.
 A dot on the other tab means something is waiting there. Lessons are grouped by the file or topic they came from:
 tap one to see its lessons in order, or **Edit** there to remove some. Completed ones move to **Finished**.

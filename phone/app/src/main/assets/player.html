@@ -126,6 +126,7 @@ p { margin: 0 0 14px; }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 22px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--paper) 28%); }
 .dock .primary { max-width: 516px; margin: 0 auto; }
 .takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
+.prose p { font-size: 18px; line-height: 1.6; margin: 0 0 16px; }
 .score { font: 400 48px var(--serif); color: var(--teal); }
 .left { margin: 0 0 16px; padding-left: 20px; color: var(--mute); font-size: 16px; } .left li { margin: 5px 0; }
 .screen > .own input { flex: 1; min-width: 0; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 12px; font: 15px var(--sans); background: var(--card); color: var(--ink); }
@@ -707,7 +708,25 @@ function open(id, restart) {
   const p = P(id);
   if (restart && p.done) { p.step = 0; p.done = false; }
   view = { name: "lesson", l, i: p.step, state: {} };
-  step();
+  if (l.brief && !p.step) intro(l); else step();
+  scrollTo(0, 0);
+}
+
+const prose = t => `<div class="prose">${paragraphs(t).map(x => `<p>${esc(x)}</p>`).join("")}</div>`;
+// Two or three sentences at a time read easier on a phone than one block.
+function paragraphs(t) {
+  const s = t.split(/(?<=[.!?]["”’)]?)\s+(?=\S)/), out = [];
+  while (s.length) out.push(s.splice(0, s.length === 3 ? 3 : 2).join(" "));
+  return out;
+}
+
+// The big picture first, so the questions have something to hang on.
+function intro(l) {
+  app.innerHTML = `<div class="screen step"><div class="top"><button class="x" id="x" aria-label="Close">✕</button></div>
+    <div class="kicker">In short</div><h1>${esc(l.title)}</h1>${prose(l.brief)}</div>
+    <div class="dock"><button class="primary" id="next">Start</button></div>`;
+  $("#x").onclick = home;
+  $("#next").onclick = () => { step(); scrollTo(0, 0); };
 }
 
 function step() {
@@ -789,7 +808,7 @@ function finish() {
   const g = groupOf(l), more = g && !l.source && g.left.length && !g.lessons.some(todo) ? g : null;
   const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
   app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
-    <div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>
+    ${l.recap ? `<div class="kicker">Putting it together</div>${prose(l.recap)}<p class="mute small">${first} of ${q} right on the first try</p>` : `<div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>`}
     ${l.takeaways?.length ? `<div class="kicker">Remember</div><ul class="takeaways">${l.takeaways.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
     <div class="kicker">Want more?</div>
     <div class="more2"><button class="ghost" id="deeper">Go deeper</button><button class="ghost" id="again">Explain it differently</button></div>

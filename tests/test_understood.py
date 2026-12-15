@@ -148,12 +148,13 @@ class TextFormatTests(unittest.TestCase):
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTEST5678", "gemini_calc_words.txt": "U843799E7",
-                "gemini_series.txt": "U70B1C001", "gemini_plan.txt": "U70B1C001"}
+                "gemini_series.txt": "U70B1C001", "gemini_plan.txt": "U70B1C001",
+                "gemini_story.txt": "U70B1C001"}
 
 
 def py_summary(l):
     return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "topics": l["topics"],
-            "answer": [l.get("plan"), l.get("known"), l.get("covers")], "notes": l["notes"],
+            "story": [l.get("brief"), l.get("recap")], "answer": [l.get("plan"), l.get("known"), l.get("covers")], "notes": l["notes"],
             "quality": l["quality"],
             "steps": [{"title": s["title"], "text": s["text"], "visual": s.get("visual"), "ask": s.get("ask"),
                        "choices": sorted(s["choices"]) if "choices" in s else None,
@@ -172,6 +173,14 @@ class RealReplyTests(unittest.TestCase):
             counts[name] = len(made)
         self.assertEqual(counts["gemini_two_lessons.txt"], 2)
         self.assertEqual(counts["gemini_series.txt"], 3)
+
+    def test_lessons_open_with_a_brief_and_end_with_a_recap(self):
+        made, problems = lesson.parse(lesson.extract((FIXTURES / "gemini_story.txt").read_text(encoding="utf8"), "U70B1C001"))
+        self.assertEqual((len(made), problems), (3, []))
+        self.assertTrue(all(l["brief"].endswith(".") and l["recap"].endswith(".") and l["covers"] for l in made))
+        again, _ = lesson.check(dict(made[0]), balance=False)
+        self.assertEqual((again["brief"], again["recap"]), (made[0]["brief"], made[0]["recap"]))
+        self.assertEqual(lesson._sentences("One two. Three four. Five six.", 22), "One two. Three four.")
 
     def test_reply_says_which_parts_of_the_answer_it_teaches(self):
         raw = (Path(__file__).parent / "fixtures" / "gemini_plan.txt").read_text(encoding="utf-8")

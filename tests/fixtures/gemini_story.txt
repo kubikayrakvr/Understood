@@ -1,0 +1,247 @@
+U70B1C001
+
+```
+PART 1: Quadratic programming solvers for linear dynamics and quadratic costs
+PART 2: Nonlinear programming solvers for curved dynamics and constraints
+PART 3: Mixed integer solvers for discrete mode choices and gear or logic switches
+PART 4: Convex versus nonconvex problem shapes and local versus global solutions
+PART 5: Real time timing limits, warm starting, and active set or interior methods
+
+LESSON: Linear and Quadratic MPC Solvers
+SUMMARY: You will understand how quadratic programming solves model predictive control when paths and costs stay smooth.
+COVERS: 1, 4
+BRIEF: Model predictive control picks a sequence of future moves by solving a math puzzle each step. Different solver types fit different puzzle shapes, much like using a straight ruler versus a flexible curve. When the car moves smoothly on flat road, the puzzle has clean straight lines and squared costs. That clean shape lets a quadratic solver find the best plan fast and reliably.
+
+STEP: Why not just test every possible steering angle?
+TEXT: Mia drives a delivery cart down a straight lane. At each tick she can nudge steering left, center, or right. Checking every combo over ten ticks takes too long on her phone.
+ASK: How many five-step steering plans exist with three choices per step?
+RIGHT: 243 plans
+WRONG: 15 plans
+WRONG: 125 plans
+HINT: Multiply three choices for each of the five steps, not add them.
+REVEAL: 243 plans is right because each step multiplies the options by three. 15 plans adds three choices five times, which ignores how choices branch out. 125 plans swaps the base and exponent.
+CALC: 3^5
+
+STEP: How can Mia pick a good plan without checking every combo?
+TEXT: Mia wants a smooth path that stays near the lane center. Sharp turns waste energy and wiggle the cart. Instead of guessing all paths, she writes down one score rule for the whole plan.
+ASK: What happens if Mia scores a plan only by its final spot?
+RIGHT: The cart might weave wildly before the end
+WRONG: The cart cannot steer at all between ticks
+WRONG: Every plan gets the exact same score
+HINT: A rule that only looks at the end ignores what happens along the way.
+REVEAL: The cart might weave wildly before the end because mid-path wiggles are not penalized. Steering still works between ticks, and different end spots still score differently.
+
+STEP: What makes the math puzzle easy for a fast solver?
+TEXT: Mia keeps the cart near the lane center using squared error penalties. Straight lines link steering nudges to the next position. Together, straight links and squared costs form a smooth bowl shape.
+FLOW: Steering nudge -> Straight shift -> Squared cost -> Bowl shape
+CAPTION: Straight shifts and squared costs make a smooth bowl
+ASK: Why is a single bowl shape helpful when searching for the best plan?
+RIGHT: Any downhill path leads to the same lowest point
+WRONG: Every spot on the bowl has zero cost
+WRONG: You must check every point on the bowl to win
+HINT: Think about rolling a marble down a smooth bowl.
+REVEAL: Any downhill path leads to the same lowest point because a smooth bowl has one bottom. Spots away from the bottom cost more, and rolling downhill finds the bottom without testing every spot.
+
+STEP: When is a solver called a quadratic programming solver?
+TEXT: Mia's cart has linear rules, meaning changes add up in straight proportions. Her cost adds squared terms for position error and steering effort. A solver built for linear rules and squared costs is a quadratic programming solver.
+ASK: Which change would break the pure bowl shape of Mia's puzzle?
+RIGHT: A curved road rule where steering bends twice as fast
+WRONG: Changing the lane width from two meters to three meters
+WRONG: Adding a squared penalty for fast steering changes
+HINT: Look for a rule that stops being a straight-line proportion.
+REVEAL: A curved road rule breaks the pure bowl shape because bending speed changes nonlinearly. Wider lanes still use straight bounds, and squared steering costs still fit a quadratic shape.
+
+STEP: What does convex mean in plain words here?
+TEXT: Engineers call a single-bowl puzzle convex. That word just means a line between any two allowed points stays inside the allowed shape. No hidden valleys trap the search on a false bottom.
+ASK: Why does a convex puzzle help a cart on a busy street?
+RIGHT: A found best plan is guaranteed to be globally best
+WRONG: The cart never needs sensors to see obstacles
+WRONG: The solver can skip all safety limits
+HINT: Compare a single bowl to a mountain range with many valleys.
+REVEAL: A found best plan is guaranteed to be globally best because there are no trap valleys. Sensors are still needed for real obstacles, and limits still apply.
+
+STEP: How do active set and interior point methods differ?
+TEXT: Mia sets a rule that the cart must stay inside lane walls. Inside the walls, the wall limit is inactive. Touching a wall makes that limit active.
+ASK: How does an active set solver treat a wall limit?
+RIGHT: It guesses which limits are active and solves each guess
+WRONG: It ignores all wall limits until the cart hits a wall
+WRONG: It replaces the cart with a flying drone
+HINT: Think about testing which edges the path actually touches.
+REVEAL: It guesses which limits are active and solves each guess, which works well when few limits touch. Ignoring limits risks crashes, and drones are a different vehicle.
+
+STEP: Where does this show up in real vehicles?
+TEXT: In a real car lane-keeping system, a small controller runs every few milliseconds. Near the lane center, the car behaves almost linearly. A quadratic programming solver computes steering angles fast enough for that loop.
+ASK: When does a quadratic solver start struggling on a real road?
+RIGHT: When high-speed skids bend motion in sharp curves
+WRONG: When the car drives straight on flat dry pavement
+WRONG: When the steering wheel is centered at zero
+HINT: Remember what happens when motion leaves straight-line proportions.
+REVEAL: When high-speed skids bend motion in sharp curves, straight-line assumptions stop matching reality. Straight driving and zero steering match the simple model well.
+
+RECAP: Mia needs a fast sequence of steering moves on her cart, so checking every combo fails because there are too many branches. Writing a squared cost with straight-line motion creates a convex bowl, so a quadratic programming solver finds the best plan cleanly. Active set and interior point methods handle wall limits, but they cost extra compute each tick. That fits calm lane keeping well, but sharp nonlinear motion needs another solver type.
+TAKEAWAY: Quadratic programming fits linear dynamics with quadratic costs and convex shapes.
+TAKEAWAY: Convexity means no false valleys block the best plan.
+TAKEAWAY: Active set methods track which limits actually touch.
+TOPIC: Nonlinear programming solvers for curved dynamics
+TOPIC: Mixed integer solvers for discrete mode choices
+TOPIC: Real time limits and warm starting in MPC
+
+LESSON: Nonlinear and Mixed Integer Solvers
+SUMMARY: You will understand how nonlinear and mixed integer solvers handle curved motion and discrete choices in model predictive control.
+COVERS: 2, 3, 4
+BRIEF: This follows straight-line lane keeping because real machines often curve sharply or flip switches. A quadratic solver assumes straight-line rules and smooth continuous choices, much like a flat map misses hills and drawbridges. Nonlinear solvers handle curved motion, while mixed integer solvers handle yes-or-no mode choices. Together they cover shapes a simple bowl cannot fit.
+
+STEP: Why does a sharp corner break Mia's bowl picture?
+TEXT: Now Mia takes the cart onto a tight hairpin turn. At higher speed, steering changes how fast the cart pivots in a curved way. The cost surface now has hills and valleys instead of one bowl.
+ASK: What is the main risk of multiple valleys in a curved puzzle?
+RIGHT: Getting stuck in a local valley that is not best overall
+WRONG: Having too few steering angles to choose from
+WRONG: Making the cart move backward automatically
+HINT: Imagine stopping in a small dip halfway down a hilly slope.
+REVEAL: Getting stuck in a local valley that is not best overall happens when a solver settles for a nearby dip. Steering angles are still continuous, and nothing forces reverse gear.
+
+STEP: What is a nonlinear programming solver doing here?
+TEXT: A nonlinear programming solver handles curved equations and curved limits. Instead of one jump to the bottom, it steps along curved slopes and updates its guess. Each step checks the curved model around the current plan.
+BARS: Bowl steps = 1; Curved steps = 6
+CAPTION: Curved hills often take more solver steps than one bowl
+ASK: Why do nonlinear solvers usually cost more time per tick?
+RIGHT: They re-linearize curves and take iterative steps each cycle
+WRONG: They forbid any limits on speed or steering
+WRONG: They only work when there is no noise
+HINT: Compare one direct solve to several curved updates in a row.
+REVEAL: They re-linearize curves and take iterative steps each cycle, which takes more time. Limits can still be included, and noise is a separate issue.
+
+STEP: What if Mia's cart also has a two-speed gearbox?
+TEXT: Suppose Mia's delivery cart has Low gear and High gear. Shifting gears is a discrete choice, meaning separate settings rather than a smooth dial. A plain continuous solver cannot pick Low or High directly.
+ASK: Why can a continuous solver not pick gear one or two cleanly?
+RIGHT: It treats gear numbers like smooth fractions in between
+WRONG: It refuses to compute any numbers at all
+WRONG: It locks the cart in park forever
+HINT: What does a gear of 1.4 mean on a two-speed box?
+REVEAL: It treats gear numbers like smooth fractions in between, like 1.4, which is not a real gear. The solver still runs math, and it does not park the cart.
+
+STEP: How does a mixed integer solver handle gear choices?
+TEXT: A mixed integer solver mixes continuous numbers with integer choices like 0 or 1. For example, 1 can mean Low gear and 0 can mean High gear. It searches across discrete mode branches while optimizing continuous moves.
+ASK: What happens to search work as you add more gear or switch choices?
+RIGHT: The number of mode combinations can grow rapidly
+WRONG: The puzzle becomes a single flat line with no branches
+WRONG: Every switch choice is solved with zero extra work
+HINT: Think about branching choices like yes-or-no forks on a tree.
+REVEAL: The number of mode combinations can grow rapidly because each discrete choice can branch. It does not turn into a single line or take zero extra work.
+
+STEP: How does nonconvexity show up in both solver types?
+TEXT: Both curved dynamics and discrete mode choices can make a puzzle nonconvex. In a nonconvex puzzle, a good-looking plan near your start might miss a better one elsewhere. Solvers may find a local solution instead of a global one.
+ASK: Which situation creates a nonconvex puzzle for the cart?
+RIGHT: Avoiding a round obstacle with left or right pass choices
+WRONG: Driving along an open straight hallway with no walls
+WRONG: Keeping a constant positive speed with zero turns
+HINT: Going left around a post is separate from going right around it.
+REVEAL: Avoiding a round obstacle with left or right pass choices creates separate branches and nonconvex shapes. An open straight hallway is simple and convex.
+
+STEP: Where do nonlinear and mixed integer ideas appear in real systems?
+TEXT: A robot arm reaching around obstacles uses curved joint angles and obstacle gaps. A hybrid electric car switches between electric motor and gas engine modes. Nonlinear and mixed integer solvers model those exact choices.
+ASK: When is a mixed integer solver overkill for a controller?
+RIGHT: When every control knob is smooth and continuous with no modes
+WRONG: When the system has discrete gear shifts or mode switches
+WRONG: When passing on the left or right creates separate branches
+HINT: Ask whether there are any real discrete choices in the problem.
+REVEAL: When every control knob is smooth and continuous with no modes, integer variables add unneeded complexity. Discrete gears and left-or-right branches are where they fit.
+
+STEP: What happens if a solver takes too long on a moving robot?
+TEXT: Suppose a solver needs twenty milliseconds, but the tick arrives every ten milliseconds. If the solver is still working, a fresh command might arrive late. Late commands can make a moving system jerky or unsafe.
+ASK: How do engineers often handle a slow nonlinear or mixed integer solve?
+RIGHT: Cap solver time or use a simpler backup plan if needed
+WRONG: Turn off brakes so the robot keeps rolling smoothly
+WRONG: Ignore the clock because math always finishes on time
+HINT: A real-time loop has a strict deadline every tick.
+REVEAL: Cap solver time or use a simpler backup plan if needed so the robot gets a timely command. Turning off brakes is unsafe, and clocks do not wait.
+
+RECAP: Curved roads and mode switches break the simple bowl picture, so a quadratic solver alone is not enough because curves and discrete choices bend the rules. Nonlinear programming solvers handle curved motion by stepping through curved approximations, but they take more work per tick. Mixed integer solvers handle discrete switches like gears or pass sides, but branching choices can grow fast. Together with quadratic solvers, they answer which solver types fit each model predictive control shape.
+TAKEAWAY: Nonlinear solvers handle curved dynamics through repeated local steps.
+TAKEAWAY: Mixed integer solvers handle discrete mode and branch choices.
+TAKEAWAY: Nonconvex puzzles can trap a search in a local solution.
+TOPIC: Real time limits and warm starting in MPC
+TOPIC: Tuning cost weights in model predictive control
+TOPIC: Handling model mismatch and disturbances
+
+LESSON: Real Time Limits and Warm Starting
+SUMMARY: You will understand how real time deadlines and warm starting keep model predictive control fast on moving hardware.
+COVERS: 5
+BRIEF: This follows choosing solver types because even the right solver fails if it answers late. A moving robot needs a plan before the next tick, much like a chef plating food before the rush bell rings. Reusing yesterday's plan as a starting guess saves work, and time caps protect the loop. That turns solver theory into working real-time control.
+
+STEP: Why does Mia's cart need a new plan every tick?
+TEXT: At tick one, Mia plans five steps ahead. At tick two, the cart has moved and wind may have nudged it. A fresh plan starts from the new measured state.
+FLOW: Measure state -> Solve plan -> Apply first move -> Next tick
+CAPTION: Receding horizon control re-solves from the latest state
+ASK: Why does Mia only apply the first step of each five-step plan?
+RIGHT: New measurements arrive next tick and update the starting point
+WRONG: The solver only ever computes one single step
+WRONG: Steps two through five are deleted from memory
+HINT: Think about what happens after the cart moves for one tick.
+REVEAL: New measurements arrive next tick and update the starting point, so re-planning uses fresh info. The solver plans ahead, and future steps are simply replaced next tick.
+
+STEP: How can Mia's solver start faster on tick two?
+TEXT: On tick one, the solver starts from a blank guess like zero steering. On tick two, the second half of tick one's plan already looks close. Shifting that prior plan forward gives a head start.
+ASK: What is this head-start trick called in optimization?
+RIGHT: Warm starting from a shifted prior solution
+WRONG: Cold booting the phone every single millisecond
+WRONG: Randomizing every variable before each solve
+HINT: Think about starting near a warm answer instead of a cold blank slate.
+REVEAL: Warm starting from a shifted prior solution uses prior work to cut iterations. Cold booting wastes time, and randomizing usually slows convergence.
+
+STEP: When can warm starting help most?
+TEXT: Suppose Mia drives steadily along a gentle curve with small disturbances. From one tick to the next, the best steering sequence changes only slightly. The shifted prior plan sits right near the new answer.
+ASK: When might a warm start be less helpful for Mia?
+RIGHT: When a sudden obstacle forces a brand-new path around it
+WRONG: When the road curves gently and steadily
+WRONG: When the cart moves smoothly from tick to tick
+HINT: Think about when the new best plan looks very different from the old one.
+REVEAL: When a sudden obstacle forces a brand-new path around it, the old plan points the wrong way. Gentle steady motion is where warm starts shine brightest.
+
+STEP: What is an active set method doing during warm starts?
+TEXT: With an active set solver, active means which limits the plan currently touches. If the cart touches the right lane edge on tick one, that limit is likely active on tick two. Keeping that active guess saves search steps.
+ASK: What if the cart leaves the wall on tick two after touching it?
+RIGHT: The solver drops that limit from the active set and adjusts
+WRONG: The cart stays glued to the wall forever
+WRONG: The solver crashes and stops moving
+HINT: Active status is a working guess that can change as the path moves.
+REVEAL: The solver drops that limit from the active set and adjusts to the new path. The cart is not glued to the wall, and the solver adapts.
+
+STEP: What is an interior point method doing instead?
+TEXT: An interior point solver stays inside the allowed zone and pushes away from limits using a smooth barrier. As it iterates, it tightens that barrier toward the boundary. It follows a central path rather than flipping active sets.
+ASK: How does an interior point method treat limits compared to active set?
+RIGHT: It stays inside allowed limits using smooth barrier trade-offs
+WRONG: It solves by listing every discrete gear combination
+WRONG: It turns off all limits during every solve
+HINT: Picture staying inside a fence with a gentle push back near the edge.
+REVEAL: It stays inside allowed limits using smooth barrier trade-offs instead of toggling active sets. Discrete gear trees belong to mixed integer solvers, and limits stay enforced.
+
+STEP: What happens if the solver hits its time budget?
+TEXT: Suppose Mia sets a strict five-millisecond limit per tick on her phone. On a tricky step, the solver hits five milliseconds before finishing extra polish. It must return the best feasible plan found so far or a safe fallback.
+ASK: Why is returning a safe fallback or best feasible plan critical?
+RIGHT: It keeps the cart safe and moving on schedule
+WRONG: It makes the math equations simpler automatically
+WRONG: It doubles the phone battery life
+HINT: A late or broken command is worse than a safe simple one.
+REVEAL: It keeps the cart safe and moving on schedule when time runs out. Time caps do not rewrite equations or double battery life.
+
+STEP: How do all the solver ideas fit together in practice?
+TEXT: Real controllers pair the solver type with the problem shape and time budget. Simple linear-quadratic problems use fast quadratic solvers with warm starts. Curved or discrete problems use nonlinear or mixed integer solvers with strict time guards.
+ASK: What is the main trade-off when picking a solver for real-time control?
+RIGHT: Balancing model accuracy and solution quality against solve time
+WRONG: Choosing whichever name sounds longest in a paper
+WRONG: Ignoring how fast the system moves and reacts
+HINT: Faster solves leave less room for complex curves or branching choices.
+REVEAL: Balancing model accuracy and solution quality against solve time is the core trade-off. Fancy names do not run faster, and system speed sets the deadline.
+
+RECAP: Receding horizon control re-solves each tick from fresh measurements, so the plan stays current as the cart moves. Warm starting shifts the prior plan forward to save steps, but a sudden obstacle can make that guess less useful. Active set and interior point methods handle limits in different ways, and time limits protect the control loop when a solve runs long. Together with quadratic, nonlinear, and mixed integer solver types, these pieces show how model predictive control solves real-time planning problems.
+TAKEAWAY: Warm starting shifts prior plans forward to cut solve steps.
+TAKEAWAY: Active set and interior point methods enforce limits differently.
+TAKEAWAY: Real-time control needs strict time budgets and safe fallbacks.
+TOPIC: Tuning cost weights in model predictive control
+TOPIC: Handling model mismatch and disturbances
+TOPIC: Sequential quadratic programming for nonlinear MPC
+
+```
+
+END-U70B1C001
