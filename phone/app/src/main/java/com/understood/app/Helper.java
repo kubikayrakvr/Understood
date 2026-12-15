@@ -53,6 +53,7 @@ public class Helper extends AccessibilityService {
     private boolean temporary, byHand;
     private String start = "";      // how the request begins, to be sure it's ours in the box
     private String toolbar = "", seen = "";
+    private java.util.regex.Pattern ending;   // the line our request asks Gemini to finish with
     private int same, away;
     private TextView pill;
     private volatile Set<String> copyWords = new HashSet<>();
@@ -89,6 +90,8 @@ public class Helper extends AccessibilityService {
     private void begin(String request, boolean temp) {
         finish();
         start = squash(request).substring(0, Math.min(60, squash(request).length()));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("END-U[0-9A-F]{8}").matcher(request);
+        ending = m.find() ? java.util.regex.Pattern.compile("(?m)^[\\s`*]*" + m.group() + "[\\s`*]*$") : null;
         temporary = temp;
         byHand = false;
         away = 0;
@@ -175,11 +178,13 @@ public class Helper extends AccessibilityService {
         same = now.equals(seen) ? same + 1 : 0;
         seen = now;
         boolean more = scrollDown(all, box);
-        if (spent() > 4000 && same >= 4 && (!more || same >= 12)) {
+        // The last line being there means it's complete. Without it Gemini may only be pausing, so wait much longer.
+        boolean complete = ending != null && ending.matcher(now).find();
+        if (spent() > 4000 && (complete ? same >= 1 : same >= 22) && (!more || same >= 12)) {
             AccessibilityNodeInfo c = copyButton(all);
             if (c != null && press(c)) { go(Stage.BACK); return; }
         }
-        if (!byHand && same >= 40 && spent() > 60_000) {   // long since finished, and still no Copy button
+        if (!byHand && same >= 50 && spent() > 60_000) {   // long since finished, and still no Copy button
             byHand = true;
             note(all);
             say("I can't find the Copy button. Tap Copy under the reply, then go back to Understood.");

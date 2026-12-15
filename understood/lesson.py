@@ -164,7 +164,7 @@ def looks_like_reply(clip: str) -> bool:
 
 
 _KEYS = ("LESSON", "SUMMARY", "STEP", "TEXT", "FLOW", "BARS", "CODE", "CAPTION", "ASK", "RIGHT", "WRONG",
-         "HINT", "REVEAL", "CALC", "TAKEAWAY", "TOPIC", "ANSWER", "CHOICE", "TITLE", "QUESTION")
+         "HINT", "REVEAL", "CALC", "TAKEAWAY", "TOPIC", "ANSWER", "CHOICE", "TITLE", "QUESTION", "COVERS", r"PART(?:\s+\d{1,2})?")
 _LINE = re.compile(r"^\s*(?:[-*•>]\s+|\d+[.)]\s+)?(?:\*\*|__)?\s*(" + "|".join(_KEYS) +
                    r")\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s?(.*)$", re.I)
 _ALIAS = {"TITLE": "LESSON", "QUESTION": "ASK", "ANSWER": "RIGHT", "CHOICE": "WRONG"}
@@ -195,6 +195,7 @@ def _bars(v):
 def parse_text(body: str) -> list[dict]:
     """Turn the labelled-lines reply into lesson objects shaped like the checker expects."""
     lessons, les, step, field = [], None, None, None
+    plan, known = [], []          # the parts of a full answer, and those earlier lessons already taught
 
     def new_step(title=""):
         nonlocal step
@@ -225,6 +226,19 @@ def parse_text(body: str) -> list[dict]:
             continue
         key, val = _ALIAS.get(m.group(1).upper(), m.group(1).upper()), _unmark(m.group(2))
         field = key
+        if key.startswith("PART"):
+            name = re.sub(r"^\d{1,2}\s*[.):-]\s*", "", val)
+            done = re.search(r"\s*[(\[]done[)\]]\.?\s*$", name, re.I)
+            name = (name[:done.start()] if done else name).strip()
+            if name:
+                plan.append(name)
+                if done:
+                    known.append(name)
+            continue
+        if key == "COVERS":
+            if les is not None:
+                les["covers"] = val
+            continue
         if key == "LESSON":
             new_lesson(val)
             continue
@@ -266,6 +280,10 @@ def parse_text(body: str) -> list[dict]:
         elif key in ("HINT", "REVEAL", "CALC"):
             step[key.lower()] = val
     for l in lessons:
+        said = l.pop("covers", "")
+        if plan:
+            nums = {int(x) for x in re.findall(r"\d+", said)}
+            l.update(plan=plan, known=known, covers=[p for i, p in enumerate(plan, 1) if i in nums])
         for s in l["steps"]:
             if "choices" in s and "answer" not in s:
                 s["answer"] = -1          # no RIGHT line: the checker reports it
@@ -475,6 +493,12 @@ def check(raw_obj, balance: bool = True) -> tuple[dict | None, list[str]]:
     topics = [t.strip() for t in (o.get("topics") or []) if _s(t, 90)][:3]
     lesson = {"title": title.strip(), "summary": o["summary"].strip() if _s(o.get("summary"), 240) else "",
               "steps": steps, "takeaways": takeaways, "topics": topics, "notes": notes + problems, "quality": quality}
+    # What a full answer to the question needs, and which of it this lesson teaches.
+    plan = [p.strip() for p in (o.get("plan") or []) if _s(p, 120)][:10]
+    if plan:
+        lesson["plan"] = plan
+        for k in ("known", "covers"):
+            lesson[k] = [p for p in plan if p in (o.get(k) or [])]
     if balance:
         _balance(lesson)
     return lesson, problems

@@ -1,0 +1,253 @@
+```
+U70B1C001
+PART 1: Quadratic programming solvers for linear systems with constraints (done)
+PART 2: Nonlinear programming solvers for curved or nonlinear dynamics (done)
+PART 3: Sequential quadratic programming versus interior-point methods (done)
+PART 4: Sampling-based shooting when derivatives are noisy or unavailable (done)
+PART 5: Warm-starting and real-time shortcuts for fast control loops
+PART 6: Real-world solver libraries for QP, NLP, and sampling MPC
+PART 7: Matching the solver family to your robot or control problem
+
+LESSON: Picking real solver libraries
+SUMMARY: You will match common open-source and commercial libraries to quadratic, nonlinear, and sampling MPC problems.
+COVERS: 6
+STEP: Why not write our own solver from scratch?
+TEXT: Imagine you are building a delivery drone and need a solver to plan its motors 50 times a second. Writing a solver yourself means handling edge cases like nearly parallel walls or tiny division by zero errors. Battle-tested libraries already solved those numerical traps over decades.
+ASK: What is the biggest risk of writing a custom MPC solver for a real robot?
+RIGHT: Numerical edge cases cause crashes or invalid commands mid-flight
+WRONG: Custom solvers always take more lines of code than C++ libraries
+HINT: Think about what happens when numbers get very close to zero during optimization.
+REVEAL: Numerical edge cases cause crashes or invalid commands mid-flight. Professional solvers spend most of their code guarding against ill-conditioned matrices and division by zero, whereas code size itself is not the real danger.
+
+STEP: Which libraries solve fast linear QPs?
+TEXT: Suppose your drone uses a linearized model, so every step is a clean quadratic program with straight-line walls. Two famous C libraries dominate embedded robotics here: OSQP uses operator splitting, while qpOASES tracks which walls you are currently touching. Both run in microseconds without needing heavy external math packages.
+ASK: If your robot has a linear model and strict 1-millisecond timing, which library fits best?
+RIGHT: OSQP or qpOASES, because they are lightweight C quadratic solvers
+WRONG: A general nonlinear solver, because it handles straight lines faster
+HINT: Look at which libraries are built specifically for quadratic programs in C.
+REVEAL: OSQP or qpOASES, because they are lightweight C quadratic solvers. Nonlinear solvers add extra derivative and curvature machinery that slows down pure quadratic problems.
+
+STEP: How do nonlinear tools like CasADi and IPOPT work together?
+TEXT: Now your drone tilts sharply, so sine and cosine terms make the physics nonlinear. Engineers often write the math symbolically in CasADi, which automatically computes exact derivatives, and then hand that problem to IPOPT. IPOPT is a workhorse interior-point solver built for large, curved nonlinear problems.
+FLOW: Symbolic math in CasADi -> Exact derivatives computed -> Solved by IPOPT
+CAPTION: Separating problem modeling from the numerical solver engine
+ASK: What is CasADi actually doing in this pipeline?
+RIGHT: Translating math equations and computing derivatives for IPOPT
+WRONG: Replacing the physics engine with a neural network simulator
+HINT: Check the middle box in the flow diagram above.
+REVEAL: Translating math equations and computing derivatives for IPOPT. CasADi is a symbolic framework and automatic differentiation tool, while IPOPT is the actual interior-point solver doing the heavy lifting.
+
+STEP: Why do robotics teams reach for acados?
+TEXT: IPOPT is accurate, but its general-purpose setup can be too slow for a robot updating 100 times per second. For fast nonlinear MPC on embedded hardware, robotics teams often switch to acados. It generates custom, memory-static C code tailored to your exact robot equations using sequential quadratic programming.
+ASK: Why is acados often faster than IPOPT for onboard robot control?
+RIGHT: It generates problem-specific C code with fixed memory layout
+WRONG: It ignores all obstacle constraints until after the robot moves
+HINT: Think about the difference between a general solver and code compiled for one exact robot.
+REVEAL: It generates problem-specific C code with fixed memory layout. Avoiding dynamic memory allocation and tailoring loops to your exact state size cuts overhead dramatically, whereas ignoring constraints would crash the robot.
+
+STEP: What libraries run sampling-based MPC on GPUs?
+TEXT: Suppose your robot is a legged walker bumping across loose gravel, where impacts make derivatives break down. Instead of IPOPT or acados, teams use sampling libraries like MJPC (MuJoCo MPC) or MPPI implementations in JAX or PyTorch. These libraries simulate thousands of noisy rollouts in parallel across CPU cores or a GPU.
+BARS: OSQP (1 CPU core) = 1; acados (1 CPU core) = 1; MJPC rollouts (parallel) = 64
+CAPTION: Parallel trajectory evaluations per control step
+ASK: What hardware feature makes JAX or MJPC sampling libraries practical in real time?
+RIGHT: Running dozens or thousands of rollouts simultaneously in parallel
+WRONG: Computing third-order symbolic derivatives on a single microcontroller
+HINT: Look at how many trajectory evaluations happen at once in the chart.
+REVEAL: Running dozens or thousands of rollouts simultaneously in parallel. Each rollout is independent, so multi-core CPUs and GPUs evaluate huge batches at once instead of relying on calculus.
+
+STEP: What if you need commercial reliability or mixed integer choices?
+TEXT: Sometimes a drone must also decide whether to fly left or right around a pillar, which is a discrete yes-or-no choice. Open-source QP solvers only handle smooth numbers, so engineers turn to commercial solvers like Gurobi or Mosek for mixed-integer problems. Commercial tools also come with strict safety certifications and support contracts.
+ASK: When would a team pay for Gurobi instead of using free OSQP?
+RIGHT: When the plan includes discrete yes-or-no decisions alongside continuous controls
+WRONG: When the robot only has two motors and no constraints at all
+HINT: Think about choices that cannot be split into fractions, like picking which side of an obstacle to pass.
+REVEAL: When the plan includes discrete yes-or-no decisions alongside continuous controls. Standard QP solvers assume smooth continuous variables, while Gurobi excels at branch-and-bound search over discrete choices.
+
+STEP: Where does this library split appear in real robotics stacks?
+TEXT: In a real autonomous car stack, two solvers often run side by side at different speeds. A slower planner using CasADi and IPOPT plans a curved lane-change trajectory 10 times per second. Underneath it, a fast tracker using OSQP refines steering and throttle 100 times per second to stay on that curve.
+CODE:
+# Slow outer loop (10 Hz): curved path
+opti = casadi.Opti()
+opti.solver("ipopt")
+# Fast inner loop (100 Hz): local tracking
+prob = osqp.OSQP()
+CAPTION: Two solver libraries working at different loop rates
+ASK: Why use two different solver libraries in the same car?
+RIGHT: One handles hard nonlinear curves slowly while the other tracks fast
+WRONG: Running two solvers doubles the car's top engine horsepower
+HINT: Compare the loop rates and math complexity of the two loops.
+REVEAL: One handles hard nonlinear curves slowly while the other tracks fast. Splitting the problem lets each library work in its sweet spot instead of forcing one solver to do everything.
+
+STEP: Can you pick the right library for a soft robotic arm?
+TEXT: Imagine you are controlling a squishy silicone robotic arm modeled in a physics simulator with unpredictable contact friction. Derivatives through the contacts are noisy, and you have a desktop GPU connected to the arm.
+ASK: Which library family should you reach for first?
+RIGHT: A parallel sampling library like MJPC or a JAX-based MPPI solver
+WRONG: A linear QP solver like qpOASES with zero nonlinear terms
+HINT: Check two clues: noisy contact derivatives and an available GPU.
+REVEAL: A parallel sampling library like MJPC or a JAX-based MPPI solver. Noisy contacts break derivative-based solvers like qpOASES or IPOPT, while the GPU lets you sample thousands of physics rollouts fast.
+
+TAKEAWAY: Use OSQP or qpOASES for fast linear QPs, and acados or CasADi with IPOPT for smooth nonlinear models.
+TAKEAWAY: Use parallel sampling libraries like MJPC or JAX MPPI when contact dynamics break derivatives.
+TAKEAWAY: Real robots often pair a slow nonlinear planner with a fast linear tracking solver.
+TOPIC: How warm-starting speeds up control loops
+TOPIC: Choosing between SQP and interior-point solvers
+TOPIC: Tuning MPC horizon length and step size
+
+LESSON: Reusing yesterday's plan
+SUMMARY: You will learn how warm-starting and real-time shortcuts keep MPC solvers fast enough for live control loops.
+COVERS: 5
+STEP: What happens when you re-solve from scratch every step?
+TEXT: Imagine walking down a busy sidewalk and planning your next 10 footsteps every half second. If you completely forget your previous plan each time, you have to re-scan the entire street from zero. An MPC solver that starts from all zeros on every tick wastes most of its time rediscovering the path it already found a millisecond ago.
+ASK: Why is starting an MPC solver from zeros on every tick wasteful?
+RIGHT: The robot's situation barely changed since the last millisecond
+WRONG: Zeros are illegal numbers inside quadratic cost functions
+HINT: Compare how much the world moves in 10 milliseconds versus the whole planning horizon.
+REVEAL: The robot's situation barely changed since the last millisecond. Starting from zero throws away a nearly valid solution, whereas zeros themselves are completely valid inputs.
+
+STEP: How do you shift a previous plan forward?
+TEXT: Suppose at time 0 your solver planned three steering angles: 10 degrees, 8 degrees, and 4 degrees. You apply the 10-degree turn, and 20 milliseconds later it is time to plan again. Instead of guessing zeros, you shift the old plan left so your initial guess starts with 8 degrees and 4 degrees.
+FLOW: Old plan [10, 8, 4] -> Apply 10 -> Shift left [8, 4, 4]
+CAPTION: Warm-starting by shifting the previous trajectory
+ASK: What is the main benefit of feeding [8, 4, 4] into the solver as its starting guess?
+RIGHT: The solver starts right next to the new optimal answer and finishes in fewer iterations
+WRONG: The solver skips checking whether the new path hits any obstacles
+HINT: Think about how many adjustments the solver needs when it already starts close to the answer.
+REVEAL: The solver starts right next to the new optimal answer and finishes in fewer iterations. Feeding a shifted previous solution is called warm-starting, and it still checks every constraint safely.
+
+STEP: Why do interior-point solvers struggle to warm-start?
+TEXT: Remember how interior-point solvers stay safely inside the middle of the allowed region using a barrier force. When you warm-start right next to a wall, that strong barrier force pushes the solver back toward the center before letting it slide along the wall. Active-set solvers like qpOASES do not use a barrier, so they jump straight onto the old wall contact immediately.
+BARS: Cold start iterations = 25; Interior-point warm start = 18; Active-set warm start = 3
+CAPTION: Solver iterations needed after a small disturbance
+ASK: Why does an active-set solver warm-start so much faster than an interior-point solver here?
+RIGHT: It tracks active walls directly without a barrier pushing it away
+WRONG: Active-set solvers ignore the cost function whenever warm-started
+HINT: Recall how interior-point methods use a barrier force to stay away from boundaries.
+REVEAL: It tracks active walls directly without a barrier pushing it away. Interior-point solvers have to shrink their barrier parameter all over again, which eats up iterations even when the guess is close.
+
+STEP: What is the real-time iteration shortcut?
+TEXT: On a fast quadcopter, a nonlinear SQP solver might normally take 8 heavy quadratic steps to reach perfection. But if the loop runs every 2 milliseconds, you might only have time for 1 quadratic step before the motors need a command. The real-time iteration scheme solves just one QP per tick and lets the next tick refine it further.
+ASK: What is the core trade-off of running just one SQP step per control tick?
+RIGHT: You get a slightly suboptimal command now that improves over subsequent ticks
+WRONG: The solver guarantees exact global optimality on the very first tick
+HINT: Think about trading perfection on a single tick for much faster updates across many ticks.
+REVEAL: You get a slightly suboptimal command now that improves over subsequent ticks. This shortcut is called the Real-Time Iteration (RTI) scheme, and high loop speed compensates for stopping after one step.
+
+STEP: How does splitting preparation from feedback save microseconds?
+TEXT: Even inside a single real-time iteration, building the linearized math matrices takes 80 percent of the time, while solving the tiny QP takes 20 percent. While waiting for the latest camera measurement to arrive, the CPU can already linearize around the shifted old plan. Once the sensor reading arrives, the solver only runs the tiny 20-percent feedback step.
+FLOW: Shift old plan -> Build matrices early -> Sensor arrives -> Solve tiny QP
+CAPTION: Splitting RTI into a preparation phase and a feedback phase
+ASK: Why does splitting work into two phases reduce control delay?
+RIGHT: Heavy matrix math finishes before the fresh sensor reading even arrives
+WRONG: The sensor hardware runs faster when the CPU pauses matrix math
+HINT: Look at what happens before versus after the sensor reading arrives in the flow.
+REVEAL: Heavy matrix math finishes before the fresh sensor reading even arrives. Lowering the delay between sensing and acting keeps fast systems like drones and legged robots stable.
+
+STEP: When can warm-starting actually backfire?
+TEXT: Suppose a pedestrian suddenly steps in front of your delivery robot, blocking the left side of the sidewalk. Your warm start still points around the left side, trapped behind the new obstacle. Because the solver starts deep inside a bad valley, it can get stuck pushing against the pedestrian instead of jumping to the open right side.
+ASK: What happens if a sudden obstacle blocks your warm-started path?
+RIGHT: The solver can get trapped in a bad local valley near the old path
+WRONG: Warm-starting automatically switches the solver to a global search
+HINT: Remember how local solvers only look downhill from their starting point.
+REVEAL: The solver can get trapped in a bad local valley near the old path. When the environment changes suddenly, engineers often run a cold start or a quick sampling check to escape the old valley.
+
+STEP: Where does this appear in a real quadruped controller?
+TEXT: In MIT Cheetah and similar quadruped controllers, the robot plans foot forces 500 times a second using a condensed QP. It shifts the previous force plan forward by one step and runs a warm-started solver with a strict iteration cap. If the solver hits the cap, it outputs the best feasible force found so far rather than missing its 2-millisecond deadline.
+CODE:
+guess = shift_left(prev_solution)
+sol = solver.solve(x_now, init=guess, max_iter=15)
+if not sol.converged:
+    send_motors(sol.best_feasible)
+CAPTION: Real-time MPC loop with warm start and iteration cap
+ASK: Why set a hard max_iter limit instead of letting the solver run until full convergence?
+RIGHT: A late command destabilizes a balancing robot worse than a slightly imperfect one
+WRONG: Increasing max_iter reduces the accuracy of quadratic solvers
+HINT: Think about what happens to a balancing robot if its motors wait too long for an update.
+REVEAL: A late command destabilizes a balancing robot worse than a slightly imperfect one. Hard real-time loops always bound iterations so timing stays predictable.
+
+TAKEAWAY: Warm-starting shifts the previous plan forward so the solver finishes in a handful of iterations.
+TAKEAWAY: Active-set solvers warm-start naturally, while interior-point solvers fight their own barrier force.
+TAKEAWAY: Real-Time Iteration (RTI) does one SQP step per tick and splits matrix setup from sensor feedback.
+TOPIC: Matching solver types to real robot hardware
+TOPIC: Handling infeasible states when obstacles jump out
+TOPIC: Condensing vs sparse formulations in MPC
+
+LESSON: Choosing your MPC solver
+SUMMARY: You will learn how to pick the right solver family by checking model smoothness, loop speed, and contact behavior.
+COVERS: 7
+STEP: What is the first question to ask about your robot?
+TEXT: Suppose you are designing the controller for a new machine, from a slow chemical tank to a fast hopping robot. Before browsing libraries, look at the equations predicting your system's next state. If the physics are smooth straight lines or gentle curves that behave like straight lines locally, a quadratic program already captures the whole problem.
+ASK: When can you stop at a quadratic program solver without needing nonlinear tools?
+RIGHT: When linear equations accurately predict your system over the planning horizon
+WRONG: Whenever your robot has more than four actuators or sensors
+HINT: Focus on the shape of the physics equations rather than the number of motors.
+REVEAL: When linear equations accurately predict your system over the planning horizon. A linear model with quadratic costs is a pure QP, which solves reliably to a single global optimum.
+
+STEP: When do gentle curves force you into nonlinear MPC?
+TEXT: Now imagine steering a race car at high speed, where tire grip saturates and the car rotates through big angles. A straight-line approximation predicts the car sliding sideways off the track because sine and cosine keep changing across your 2-second lookahead. You need a nonlinear solver that updates the curve across the entire horizon.
+ASK: Why does a single linear approximation fail for a drifting race car?
+RIGHT: Heading angle and tire grip change dramatically during the 2-second plan
+WRONG: Linear solvers cannot multiply numbers by sine or cosine before starting
+HINT: Think about how much the car's orientation changes from the start to the end of the horizon.
+REVEAL: Heading angle and tire grip change dramatically during the 2-second plan. Nonlinear MPC re-evaluates those curves at every point along the trajectory instead of assuming one fixed slope.
+
+STEP: How do loop speed and horizon size split SQP from interior-point?
+TEXT: You know your race car needs nonlinear MPC, so you are choosing between SQP (like acados) and interior-point (like IPOPT). Your onboard computer has 5 milliseconds per tick, and your previous plan is a great warm start. Meanwhile, a factory power-grid planner has 10 seconds per tick and 5,000 variables to optimize from scratch.
+BARS: Car SQP (warm, 40 vars) = 3; Car IP (warm, 40 vars) = 14; Grid IP (cold, 5000 vars) = 80
+CAPTION: Milliseconds to solve by problem size and warm start
+ASK: Which solver matches the race car, and which matches the power grid?
+RIGHT: SQP for the fast warm-started car; interior-point for the huge cold-started grid
+WRONG: Interior-point for the fast car; SQP for the 5,000-variable power grid
+HINT: Match each solver's strength (warm-start speed vs large-scale scaling) to the two rows in the chart.
+REVEAL: SQP for the fast warm-started car; interior-point for the huge cold-started grid. SQP shines on medium-sized problems with strong warm starts, while interior-point scales smoothly when thousands of variables and constraints are solved cold.
+
+STEP: What breaks derivative-based solvers completely?
+TEXT: Suppose your next project is a robotic hand rotating a slippery cube using its fingertips. Fingers repeatedly make and break contact with the cube, causing sudden jumps in force from zero to high friction. Calculus-based solvers rely on smooth slopes, so those sudden contact jumps send their step directions haywire.
+ASK: Why do SQP and interior-point solvers struggle with fingertip manipulation?
+RIGHT: Making and breaking contact creates sharp jumps where slopes fail
+WRONG: Fingertip forces are too small to fit inside floating-point numbers
+HINT: Think about what happens to a derivative at the exact instant a finger touches or leaves the cube.
+REVEAL: Making and breaking contact creates sharp jumps where slopes fail. Without smooth, reliable gradients, Newton steps overshoot wildly or stall completely.
+
+STEP: When does sampling-based MPC win?
+TEXT: For that robotic hand spinning a cube, you run a fast physics simulator on a GPU that can test 2,000 random finger wiggle sequences in 10 milliseconds. Sampling solvers like MPPI never ask for a derivative; they just score all 2,000 rollouts and blend the best ones. The trade-off is jittery motion and heavy GPU power draw compared to clean calculus solvers.
+ASK: What is the main price you pay for using sampling-based MPC instead of SQP?
+RIGHT: Higher compute power and slightly noisier, less exact trajectories
+WRONG: Sampling solvers cannot handle obstacles or collision penalties
+HINT: Think about what happens when you approximate an answer with random rollouts instead of exact equations.
+REVEAL: Higher compute power and slightly noisier, less exact trajectories. Sampling handles nasty contacts effortlessly and easily scores collision penalties, but random rollouts never reach the crisp precision of Newton's method.
+
+STEP: Can you hybridize two solver types in one robot?
+TEXT: You do not always have to pick just one solver family. On a humanoid robot walking over rough stairs, a sampling planner can pick which footholds to step on over the next two seconds. Once those footholds are chosen, the contacts are fixed, so a fast QP solver smoothly balances the torso 500 times a second.
+FLOW: Sampling picks footsteps -> Fixed contacts -> Fast QP balances torso
+CAPTION: Combining sampling for discrete contacts with QP for smooth balance
+ASK: Why does fixing the footsteps allow a fast QP solver to take over?
+RIGHT: With known contacts, the remaining body balance equations become smooth and linear
+WRONG: QP solvers automatically simulate thousands of random footsteps in parallel
+HINT: Look at what disappears once the foothold locations are decided.
+REVEAL: With known contacts, the remaining body balance equations become smooth and linear. Separating the discrete contact choice from smooth force balancing gives you the best of both worlds.
+
+STEP: Test your judgment on a warehouse automated guided vehicle!
+TEXT: Imagine a wheeled warehouse cart carrying heavy pallets along painted floor lanes at moderate speed. It has smooth wheel dynamics, rectangular speed and steering limits, and runs on a cheap low-power processor with no GPU.
+ASK: Which solver family is the clear right choice here?
+RIGHT: A linear or linearized QP solver like OSQP
+WRONG: A GPU-accelerated sampling solver running 4,000 rollouts
+HINT: Check the three clues: smooth wheel physics, rectangular limits, and a cheap CPU with no GPU.
+REVEAL: A linear or linearized QP solver like OSQP. Smooth dynamics with simple box limits on a tiny CPU is textbook QP territory, whereas a GPU sampling solver would be massive overkill and could not even run on that hardware.
+
+STEP: Test your judgment on a rocket landing vertically!
+TEXT: Now imagine a reusable rocket booster descending through wind, tilting sharply as its fuel burns off and changing its mass. You have a flight computer with solid CPU power, smooth aerodynamic equations, and strict fuel and tilt limits.
+ASK: Which solver family fits this rocket landing best?
+RIGHT: Nonlinear MPC using SQP or an interior-point solver
+WRONG: A pure constant-matrix linear QP with no curve updates
+HINT: Notice that the physics are smooth, yet tilt and mass change dramatically during descent.
+REVEAL: Nonlinear MPC using SQP or an interior-point solver. Smooth physics with big angle and mass changes require nonlinear trajectory optimization, whereas a constant linear model would miss the changing gravity turn.
+
+TAKEAWAY: Start with QP for smooth linear dynamics, move to nonlinear SQP or interior-point for big curves, and use sampling when contacts break derivatives.
+TAKEAWAY: Match the solver to your hardware: QPs and SQP fit embedded CPUs, while sampling needs parallel GPU or multi-core compute.
+TAKEAWAY: Hybrid architectures let sampling choose discrete contacts while fast QPs handle continuous balance.
+TOPIC: Writing a simple QP MPC in Python with OSQP
+TOPIC: How MPPI weights random trajectory rollouts
+TOPIC: Designing cost functions and constraint weights
+END-U70B1C001
+
+```

@@ -47,6 +47,9 @@ tap one to see its lessons in order, or **Edit** there to remove some. Completed
   With no new code, the tab offers files you've had for a while but never studied.
 - *General*: pick a suggestion (ideas your finished lessons lead to) or type any topic. One trip to Gemini brings
   back a short series, taken in order. This works without the computer.
+  Your question decides what the lessons cover: Gemini first lists the parts of a full answer, and each lesson says
+  which parts it teaches. Parts that didn't fit are listed on the topic's page, one tap away. If the answer missed your
+  point, say what's missing there and the next lessons start with that.
 
 **Let it do the tapping (phone, optional).** Tap **Do these steps for me** on the waiting card, or the status line
 at the top. With the *Gemini helper* on, one tap on **Make lessons** does the rest: temporary chat, Send, Copy, and back

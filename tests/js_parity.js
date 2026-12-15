@@ -13,7 +13,7 @@ const marked = (input.marks || []).map(([body, req]) => { const m = L.parse(body
 const prompt = { LEARNER: L.LEARNER, METHOD: L.METHOD, FORMAT: L.FORMAT, who: [L.who(""), L.who(" I study\n biology ")], swapped: L.withAbout(L.topicRequest("UFOLLOW1", "x", { about: "I fly kites" }), "I study biology") };
 process.stdout.write(JSON.stringify({ lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
 function summary(l) {
-  return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, notes: l.notes, quality: l.quality,
+  return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, answer: [l.plan || null, l.known || null, l.covers || null], notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,
       choices: s.choices ? [...s.choices].sort() : null, right: s.choices ? s.choices[s.answer] : null,
       hint: s.hint || null, reveal: s.reveal || null })) };

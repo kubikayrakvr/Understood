@@ -148,11 +148,12 @@ class TextFormatTests(unittest.TestCase):
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTEST5678", "gemini_calc_words.txt": "U843799E7",
-                "gemini_series.txt": "U70B1C001"}
+                "gemini_series.txt": "U70B1C001", "gemini_plan.txt": "U70B1C001"}
 
 
 def py_summary(l):
-    return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "topics": l["topics"], "notes": l["notes"],
+    return {"title": l["title"], "summary": l["summary"], "takeaways": l["takeaways"], "topics": l["topics"],
+            "answer": [l.get("plan"), l.get("known"), l.get("covers")], "notes": l["notes"],
             "quality": l["quality"],
             "steps": [{"title": s["title"], "text": s["text"], "visual": s.get("visual"), "ask": s.get("ask"),
                        "choices": sorted(s["choices"]) if "choices" in s else None,
@@ -171,6 +172,16 @@ class RealReplyTests(unittest.TestCase):
             counts[name] = len(made)
         self.assertEqual(counts["gemini_two_lessons.txt"], 2)
         self.assertEqual(counts["gemini_series.txt"], 3)
+
+    def test_reply_says_which_parts_of_the_answer_it_teaches(self):
+        raw = (Path(__file__).parent / "fixtures" / "gemini_plan.txt").read_text(encoding="utf-8")
+        made, problems = lesson.parse(lesson.extract(raw, "U70B1C001"))
+        self.assertEqual((len(made), problems), (3, []))
+        plan = made[0]["plan"]
+        self.assertEqual((len(plan), made[0]["known"]), (7, plan[:4]))
+        self.assertEqual([l["covers"] for l in made], [[plan[5]], [plan[4]], [plan[6]]])
+        again, _ = lesson.check(dict(made[0]), balance=False)      # kept when the computer re-checks it
+        self.assertEqual((again["plan"], again["covers"]), (plan, made[0]["covers"]))
 
     def test_series_keeps_its_order_and_brings_topics(self):
         made, _ = lesson.parse(lesson.extract((FIXTURES / "gemini_series.txt").read_text(encoding="utf8"), "U70B1C001"))

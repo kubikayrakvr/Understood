@@ -3,7 +3,7 @@
 "use strict";
 (function (root) {
   const KEYS = ["LESSON", "SUMMARY", "STEP", "TEXT", "FLOW", "BARS", "CODE", "CAPTION", "ASK", "RIGHT", "WRONG",
-    "HINT", "REVEAL", "CALC", "TAKEAWAY", "TOPIC", "ANSWER", "CHOICE", "TITLE", "QUESTION"];
+    "HINT", "REVEAL", "CALC", "TAKEAWAY", "TOPIC", "ANSWER", "CHOICE", "TITLE", "QUESTION", "COVERS", "PART(?:\\s+\\d{1,2})?"];
   const LINE = new RegExp("^\\s*(?:[-*•>]\\s+|\\d+[.)]\\s+)?(?:\\*\\*|__)?\\s*(" + KEYS.join("|") +
     ")\\s*(?:\\*\\*|__)?\\s*:\\s*(?:\\*\\*|__)?\\s?(.*)$", "i");
   const ALIAS = { TITLE: "LESSON", QUESTION: "ASK", ANSWER: "RIGHT", CHOICE: "WRONG" };
@@ -52,6 +52,7 @@
   function parseText(body) {
     const lessons = [];
     let les = null, step = null, field = null;
+    const plan = [], known = [];   // the parts of a full answer, and those earlier lessons already taught
     const newLesson = title => { les = { title, summary: "", steps: [], takeaways: [], topics: [] }; step = null; lessons.push(les); };
     const newStep = (title = "") => { if (!les) newLesson(""); step = { title, text: "" }; les.steps.push(step); };
     for (const raw of lines(body).split("\n")) {
@@ -68,6 +69,12 @@
       }
       const up = m[1].toUpperCase(), key = ALIAS[up] || up, val = unmark(m[2]);
       field = key;
+      if (key.startsWith("PART")) {
+        const full = val.replace(/^\d{1,2}\s*[.):-]\s*/, ""), name = full.replace(/\s*[(\[]done[)\]]\.?\s*$/i, "").trim();
+        if (name) { plan.push(name); if (name !== full.trim()) known.push(name); }
+        continue;
+      }
+      if (key === "COVERS") { if (les) les.covers = val; continue; }
       if (key === "LESSON") { newLesson(val); continue; }
       if (key === "SUMMARY") { if (!les) newLesson(""); les.summary = val; continue; }
       if (key === "TAKEAWAY") { if (les && val) les.takeaways.push(val); continue; }
@@ -85,6 +92,11 @@
       else if (key === "RIGHT") { (step.choices ||= []).unshift(val); step.answer = 0; }
       else if (key === "WRONG") (step.choices ||= []).push(val);
       else if (key === "HINT" || key === "REVEAL" || key === "CALC") step[key.toLowerCase()] = val;
+    }
+    for (const l of lessons) {
+      const nums = ((l.covers || "").match(/\d+/g) || []).map(Number);
+      delete l.covers;
+      if (plan.length) Object.assign(l, { plan, known, covers: plan.filter((_, i) => nums.includes(i + 1)) });
     }
     for (const l of lessons) for (const s of l.steps) if (s.choices && !("answer" in s)) s.answer = -1;
     return lessons.filter(l => l.steps.length || l.title);
@@ -276,6 +288,8 @@
     const takeaways = (o.takeaways || []).filter(t => S(t, 200)).map(t => t.trim()).slice(0, 5);
     const topics = (o.topics || []).filter(t => S(t, 90)).map(t => t.trim()).slice(0, 3);
     const lesson = { title: title.trim(), summary: S(o.summary, 240) ? o.summary.trim() : "", steps, takeaways, topics, notes: notes.concat(problems), quality };
+    const plan = (o.plan || []).filter(p => S(p, 120)).map(p => p.trim()).slice(0, 10);
+    if (plan.length) Object.assign(lesson, { plan, known: plan.filter(p => (o.known || []).includes(p)), covers: plan.filter(p => (o.covers || []).includes(p)) });
     if (balanced) balance(lesson);
     return [lesson, problems];
   }
@@ -395,19 +409,54 @@ your yours very much many such been being were will after before same like used 
     return parts.join("\n\n");
   }
 
-  // A short series on any topic, for when there's no new code.
+  // A short series that answers a question, whatever kind of question it is. The question decides what has to be taught:
+  // Gemini first lists the parts of a full answer, and each lesson says which of them it teaches.
+  // opts.earlier: lessons this question already got; opts.plan: its parts so far [{name, done}]; opts.missing: what I said was missing.
   function topicRequest(token, topic, opts) {
     opts = opts || {};
+    const n = opts.lessons || 3, again = (opts.earlier || []).length > 0, plan = opts.plan || [];
     const parts = [
-      `Put ${token} alone on the first line and END-${token} alone on the last line. Between them write only lessons in the format described below.`,
+      `Put ${token} alone on the first line and END-${token} alone on the last line. Between them write only the PART lines and lessons in the format described below.`,
       who(opts.about), METHOD, FORMAT,
-      "WHAT I WANT TO LEARN\n" + String(topic).slice(0, 300),
+      "WHAT I ASKED\n" + String(topic).slice(0, 300),
+      "ANSWER WHAT I ASKED (this decides what the lessons are about)\n" +
+      "Before any lesson, work out what I'd need to know to say my question was fully answered. Go by the words I used: I may be asking what kinds of something exist, how something works, how to choose, why something happens, or how to do it. " +
+      "Don't narrow the question to the one piece that is easiest to teach, and don't spend the lessons on background I didn't ask about.\n" +
+      "Write that down as 3 to 8 lines before the first LESSON, in the order I should learn them:\n" +
+      "PART 1: one thing a full answer has to include, named concretely (max 80 characters)\nPART 2: ...\n" +
+      "Together the PART lines are the answer in outline, not the preparation for it. Background I need first belongs inside the lesson that uses it and gets no PART of its own. " +
+      "Someone who knows the subject should read the PART lines alone and agree that they answer what I asked, with nothing important left out: check for a whole branch you forgot before you go on.\n" +
+      "Then add one line to each lesson, right after SUMMARY:\nCOVERS: the numbers of the parts this lesson really teaches, like 1, 2\n" +
+      "\"Teach ONE idea\" means one question per lesson here. When parts are alternatives to each other, one lesson can teach two or three of them by putting them side by side in the same situation, so I see what makes them different and when each one fits. " +
+      "List a part under COVERS only if steps of that lesson teach it; a mention doesn't count. If not everything fits in this reply, take the parts in order and leave the rest uncovered: my app shows me what's left and asks for it next.",
       "This isn't about my own code. Where a step would point into my code, show where the idea appears in a real system instead, from my own field if I named one, with a small made-up example if useful.",
     ];
-    if (opts.covered && opts.covered.length) parts.push("Ideas I've already had lessons on (build on them, don't repeat them): " + opts.covered.slice(0, 12).join("; ") + ".");
-    const n = opts.lessons || 3;
-    parts.push(`HOW MUCH TO WRITE\nWrite exactly ${n} lessons on this, a series with one idea each. The first starts from zero; each next one builds on the one before. Every lesson is a full one with 7 to 10 STEP blocks (STEP, TEXT, ASK, RIGHT, WRONG, HINT, REVEAL), then its TAKEAWAY and TOPIC lines. So your reply has at least ${n * 7} STEP: lines in all. My app rejects any lesson with fewer than 6 steps, so write each one out in full before starting the next.`);
+    if (again) parts.push("LESSONS THIS QUESTION ALREADY GOT\n" + opts.earlier.slice(-12).map(l => `- ${l.title}${l.summary ? ": " + l.summary : ""}`).join("\n") +
+      (plan.length ? "\n\nThe parts so far. Write these PART lines again, word for word and in this order, and add new ones after them only if something is missing:\n" + plan.map((p, i) => `PART ${i + 1}: ${p.name}${p.done ? " (done)" : ""}`).join("\n")
+        : "\n\nPut (done) at the end of each PART line that those lessons already taught.") +
+      "\n\nThe new lessons teach only parts that aren't done.");
+    if (opts.missing) parts.push("WHAT'S STILL MISSING FOR ME\n" + String(opts.missing).slice(0, 300) + "\nMake sure there's a PART line for this, and teach it first.");
+    if (opts.covered && opts.covered.length) parts.push("Other lessons I've had, so you can build on them: " + opts.covered.slice(0, 12).join("; ") + ". They don't change what my question needs.");
+    const todo = plan.filter(p => !p.done).length;
+    const many = again && plan.length && !opts.missing && todo < n ? Math.max(1, todo) : n;
+    parts.push(`HOW MUCH TO WRITE\nFirst the PART lines. Then write exactly ${many} lesson${many > 1 ? "s" : ""}${again ? "" : ". The first starts from zero; each next one builds on the one before"}. Every lesson is a full one with 7 to 10 STEP blocks (STEP, TEXT, ASK, RIGHT, WRONG, HINT, REVEAL), then its TAKEAWAY and TOPIC lines. So your reply has at least ${many * 7} STEP: lines in all. My app rejects any lesson with fewer than 6 steps, so write each one out in full before starting the next.`);
     return parts.join("\n\n");
+  }
+
+  // Gemini sometimes stops halfway. A last lesson without an ending is left out when there are others.
+  function dropCut(made) {
+    const last = made[made.length - 1];
+    return made.length > 1 && !last.takeaways.length && last.steps.length < 6 ? made.slice(0, -1) : made;
+  }
+
+  // Continuing a question: its parts keep the names they had, even if Gemini reworded them.
+  function keepPlan(made, plan) {
+    if (!plan || !plan.length) return;
+    for (const l of made) {
+      const now = l.plan || [], rename = p => { const i = now.indexOf(p); return i >= 0 && i < plan.length ? plan[i].name : p; };
+      l.covers = (l.covers || []).map(rename); l.known = (l.known || []).map(rename);
+      l.plan = plan.map(p => p.name).concat(now.slice(plan.length));
+    }
   }
 
   // place: position in its series. Lists show the newest first, so later lessons get slightly older times.
@@ -420,7 +469,7 @@ your yours very much many such been being were will after before same like used 
     return lesson;
   }
 
-  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues, followupRequest, topicRequest, markCode, NOT_EXACT, who, withAbout, LEARNER, METHOD, FORMAT };
+  const api = { extract, looksLikeReply, parseText, parse, check, arithmetic, fixRequest, finish, qualityIssues, followupRequest, topicRequest, markCode, dropCut, keepPlan, NOT_EXACT, who, withAbout, LEARNER, METHOD, FORMAT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Lesson = api;
 })(typeof window !== "undefined" ? window : globalThis);

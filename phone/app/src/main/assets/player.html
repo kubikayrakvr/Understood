@@ -127,6 +127,8 @@ p { margin: 0 0 14px; }
 .dock .primary { max-width: 516px; margin: 0 auto; }
 .takeaways { padding-left: 20px; } .takeaways li { margin: 10px 0; }
 .score { font: 400 48px var(--serif); color: var(--teal); }
+.left { margin: 0 0 16px; padding-left: 20px; color: var(--mute); font-size: 16px; } .left li { margin: 5px 0; }
+.screen > .own input { flex: 1; min-width: 0; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 12px; font: 15px var(--sans); background: var(--card); color: var(--ink); }
 .next .from { margin: 0; min-height: 0; display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; font-size: 14px; font-weight: 600; color: var(--teal); padding: 0 0 10px; overflow-wrap: anywhere; }
 .next .from span { flex: none; font-weight: 400; color: var(--mute); }
 .list .t2 { font: 600 16px/1.3 var(--sans); }
@@ -338,8 +340,8 @@ function learnSheet(kind) {
 function learn(s) {
   const pcs = JSON.parse(N.status()).computers;
   const token = s.job ? s.job.token : newToken();
-  const req = s.job ? s.job.request : Lesson.topicRequest(token, s.t, { covered: lessons.map(l => l.title) });
-  setPending({ pc: s.job ? s.job.pc : (pcs[0] && pcs[0].id) || "", token, files: s.job ? s.job.files : [], round: 0, at: Date.now(), about: s.t, topic: s.job ? "" : s.t, req });
+  const req = s.job ? s.job.request : Lesson.topicRequest(token, s.t, { ...s.more, covered: lessons.filter(l => !(s.more?.ids || []).includes(l.id)).map(l => l.title) });
+  setPending({ pc: s.job ? s.job.pc : (pcs[0] && pcs[0].id) || "", token, files: s.job ? s.job.files : [], round: 0, at: Date.now(), about: s.t, topic: s.job ? "" : s.t, plan: s.more?.plan, req });
   if ($(".sheet")) $(".sheet").remove();
   askLessons(req);
   home();
@@ -378,12 +380,25 @@ function groupsOf(list) {
     all.get(key).lessons.unshift(...b);   // older batches come first
   }
   return [...all.values()].map(g => ({ ...g, finished: g.lessons.filter(l => P(l.id).done).length }))
-    .map(g => ({ ...g, done: g.finished === g.lessons.length }));
+    .map(g => { const plan = planOf(g.lessons), left = enough().includes(g.key) ? [] : plan.filter(p => !p.done); return { ...g, plan, left, done: g.finished === g.lessons.length && !left.length }; });
+}
+// The parts of a full answer to this question, and whether a lesson here teaches each one.
+function planOf(ls) {
+  const last = ls.filter(l => l.plan).pop();
+  if (!last) return [];
+  const has = new Set(ls.flatMap(l => [...(l.covers || []), ...(l.known || [])]));
+  return last.plan.map(name => ({ name, done: has.has(name) }));
+}
+const enough = () => { try { return JSON.parse(localStorage.enough || "[]"); } catch (e) { return []; } };
+function continueTopic(g, missing) {
+  if (pending()) { home(); return toast("Finish the lesson that's waiting for Gemini first"); }
+  if (missing) localStorage.enough = JSON.stringify(enough().filter(k => k !== g.key));
+  learn({ t: g.name, more: { ids: g.lessons.map(l => l.id), earlier: g.lessons.map(l => ({ title: l.title, summary: l.summary })), plan: g.plan, missing } });
 }
 const groupOf = l => groupsOf(lessons.filter(x => kindOf(x) === kindOf(l))).find(g => g.lessons.includes(l));
 
-const groupRow = g => `<button class="item go" data-g="${esc(g.key)}">${ring(g.finished / g.lessons.length)}<div><div class="t">${esc(g.name)}</div>
-  <div class="s">${g.done ? `${g.lessons.length} lesson${g.lessons.length > 1 ? "s" : ""}` : `${g.finished} of ${g.lessons.length} done`}</div></div></button>`;
+const groupRow = g => `<button class="item go" data-g="${esc(g.key)}">${ring(g.finished / (g.lessons.length + g.left.length))}<div><div class="t">${esc(g.name)}</div>
+  <div class="s">${g.done ? `${g.lessons.length} lesson${g.lessons.length > 1 ? "s" : ""}` : `${g.finished} of ${g.lessons.length} done${g.left.length ? ` · ${g.left.length} more to cover` : ""}`}</div></div></button>`;
 function wireGroups(from) { document.querySelectorAll("[data-g]").forEach(b => b.onclick = () => groupPage(b.dataset.g, from)); }
 
 function finishedPage(kind) {
@@ -408,9 +423,20 @@ function groupPage(key, from, editing) {
     <div class="list">${g.lessons.map((l, i) => {
       const p = P(l.id), body = `<span class="num${p.done ? " ok" : ""}">${p.done ? "✓" : i + 1}</span><div><div class="t">${esc(l.title)}</div><div class="s">${p.done ? "Done" : p.step ? `Step ${p.step + 1} of ${l.steps.length}` : `About ${minutes(l)} min`}</div></div>`;
       return editing ? `<div class="item">${body}<button class="rm" data-id="${esc(l.id)}">Remove</button></div>` : `<button class="item" data-id="${esc(l.id)}">${body}</button>`;
-    }).join("")}</div>${editing ? `<p class="fine mute small" style="margin-top:16px">Removed lessons also go from your computer. Your code isn't touched.</p>` : ""}</div>`;
+    }).join("")}</div>${!editing && !src ? `${g.left.length ? `<div class="kicker">Still missing from the answer</div><ul class="left">${g.left.map(p => `<li>${esc(p.name)}</li>`).join("")}</ul>
+      <button class="primary" id="cont">Make the next lessons</button><button class="linkish" id="enough" style="margin-top:10px">That's enough for me</button>` : ""}
+      <p class="small" style="margin:26px 0 6px">Not what you were asking?</p><div class="own" style="margin:0"><input id="miss" maxlength="300" placeholder="Say what's missing"><button class="primary" id="missgo">Go</button></div>` : ""}${editing ? `<p class="fine mute small" style="margin-top:16px">Removed lessons also go from your computer. Your code isn't touched.</p>` : ""}</div>`;
   $("#up").onclick = from;
   $("#edit").onclick = () => groupPage(key, from, !editing);
+  if ($("#cont")) {
+    $("#cont").onclick = () => continueTopic(g);
+    $("#enough").onclick = () => { localStorage.enough = JSON.stringify(enough().concat(key).slice(-100)); home(); };
+  }
+  if ($("#miss")) {
+    const go = () => { const t = $("#miss").value.trim(); if (t) continueTopic(g, t); else $("#miss").focus(); };
+    $("#missgo").onclick = go;
+    $("#miss").onkeydown = e => { if (e.key === "Enter") go(); };
+  }
   document.querySelectorAll("button.item").forEach(b => b.onclick = () => open(b.dataset.id, true));
   document.querySelectorAll(".rm").forEach(b => b.onclick = () => {
     if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Tap to remove"; return; }
@@ -562,7 +588,8 @@ function tryReply(text, manual) {
     if (manual) toast(text.includes(p.token) || /WHO I AM|FIX REQUEST/.test(text) ? "That's the request. Send it in Gemini, then copy the reply." : "Copy Gemini's reply first: the Copy button under it.");
     return;
   }
-  const { made, problems } = Lesson.parse(body);
+  const { made: all, problems } = Lesson.parse(body), made = Lesson.dropCut(all);
+  if (made.length < all.length) problems.push(`"${all[all.length - 1].title}": Gemini stopped before it was finished.`);
   if (!made.length && p.keep) {   // the improved reply broke: keep the first one
     const r = Lesson.parse(p.keep);
     return keepLessons(p, r.made, r.problems);
@@ -595,6 +622,7 @@ function fixByItself() {
 
 function keepLessons(p, made, problems) {
   Lesson.markCode(made, p.req || "");
+  Lesson.keepPlan(made, p.plan);
   const done = made.map((l, i) => Lesson.finish(l, p.files.join(", "), i));
   if (!p.files.length) done.forEach(l => l.series = String(p.series || p.topic || done[0].title).slice(0, 80));
   const r = N.saveLessons(JSON.stringify(done), p.pc, p.token);
@@ -604,7 +632,7 @@ function keepLessons(p, made, problems) {
   localStorage.tab = kindOf(done[0]);
   setPending(null); home();
   N.quietSync();   // hands them to the computer right away if it's reachable
-  const left = problems.some(x => x.startsWith('"')) ? ". One didn't pass the checks, so I left it out" : "";
+  const left = problems.some(x => x.startsWith('"')) ? ". One was broken or cut off, so I left it out" : "";
   open(done[0].id);   // straight in: closing it leads to the list
   toast((done.length === 1 ? "Your lesson is ready" : `${done.length} lessons ready, starting with the first`) + left);
 }
@@ -758,6 +786,7 @@ function finish() {
   schedule(l); save();
   view = { name: "end" };
   const todo = x => !P(x.id).done, after = (groupOf(l)?.lessons || []).find(todo) || lessons.find(x => kindOf(x) === kindOf(l) && todo(x));
+  const g = groupOf(l), more = g && !l.source && g.left.length && !g.lessons.some(todo) ? g : null;
   const q = l.steps.filter(s => s.ask).length, first = Object.values(p.answers).filter(v => v === "first").length;
   app.innerHTML = `<div class="screen"><div class="kicker" style="margin-top:40px">Done</div><h1>${esc(l.title)}</h1>
     <div class="score">${first}<span class="mute" style="font-size:22px"> / ${q}</span></div><p class="mute small">right on the first try</p>
@@ -765,10 +794,10 @@ function finish() {
     <div class="kicker">Want more?</div>
     <div class="more2"><button class="ghost" id="deeper">Go deeper</button><button class="ghost" id="again">Explain it differently</button></div>
     <button class="linkish" id="rmthis" style="margin-top:18px">Remove this lesson</button>
-    ${after ? `<button class="linkish" id="back">Back to lessons</button>` : ""}
-  </div><div class="dock"><button class="primary" id="h">${after ? "Next lesson" : "Back to lessons"}</button></div>`;
-  $("#h").onclick = after ? () => { open(after.id); scrollTo(0, 0); } : home;
-  if (after) $("#back").onclick = home;
+    ${after || more ? `<button class="linkish" id="back">Back to lessons</button>` : ""}
+  </div><div class="dock"><button class="primary" id="h">${more ? "Next: " + esc(more.left[0].name) : after ? "Next lesson" : "Back to lessons"}</button></div>`;
+  $("#h").onclick = more ? () => continueTopic(more) : after ? () => { open(after.id); scrollTo(0, 0); } : home;
+  if (after || more) $("#back").onclick = home;
   $("#deeper").onclick = () => moreSheet(l, "deeper");
   $("#rmthis").onclick = () => {
     const b = $("#rmthis");
