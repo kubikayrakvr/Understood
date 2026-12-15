@@ -32,7 +32,12 @@ const shared = { kinds: [{ text: "Kalman gain" }, { text: long }, { text: "Title
   marked: R.sort({ text: "\"the gain weighs both\"\nhttps://a.org/x#:~:text=the" }).marked, paper: R.sources("https://arxiv.org/pdf/1706.03762v7.pdf"), plain: R.sources("https://a.org/x"),
   cut: (f => [f.whole, f.text.length <= R.ROOM, f.text.endsWith(".")])(R.fit("One sentence here. ".repeat(3000))), refs: R.fit(long + "\nReferences\n[1] Someone").text.includes("Someone"),
   closed: asked.split("</text>").length, focus: asked.includes("Above all: the gain"), last: asked.split("\n\n").pop().startsWith("HOW MUCH TO WRITE") };
-process.stdout.write(JSON.stringify({ shared, translation, math, said, noted, nothing: L.parseExplained("hello"), lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
+// A PDF's lines: two columns, a word split over lines, running heads, page numbers.
+const P = require("../phone/app/src/main/assets/pdf.js"), w = (str, x, y, size, eol) => ({ str, width: str.length * size * 0.5, hasEOL: eol !== false, transform: [size || 10, 0, 0, size || 10, x, y] });
+const pg = n => P.linesOf([w("My running head", 50, 780, 8), w("Big idea " + n, 50, 740, 16), w("The filter com", 50, 700, 10, false), w("bines two gues-", 120, 700, 10), w("ses into one.", 50, 688, 10),
+  w("A new column starts here and x", 320, 740, 10, false), w("k", 472, 738, 7, false), w(" ends.", 477, 740, 10), w("" + n, 300, 20, 10)]).map(l => ({ ...l, edge: l.y > 760 || l.y < 40 }));
+const pdf = { text: P.join([pg(1), pg(2)]), ranges: ["12-20", "7", "500-600", "9-3", "x"].map(r => P.range(r, 40)), scan: P.readable("12 3 4"), };
+process.stdout.write(JSON.stringify({ pdf, shared, translation, math, said, noted, nothing: L.parseExplained("hello"), lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
 function summary(l) {
   return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, story: [l.brief || null, l.recap || null], answer: [l.plan || null, l.known || null, l.covers || null], notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,

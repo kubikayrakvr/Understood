@@ -1,0 +1,138 @@
+```
+U6A5B234A
+PART 1: Optimization difficulty despite a larger solution space (degradation)
+PART 2: Why vanishing gradients alone do not explain the degradation problem
+PART 3: Learning a residual offset around an identity path instead of a full mapping
+PART 4: How identity shortcut connections change optimization and trade-offs
+
+LESSON: Why Extra Layers Hurt Training
+SUMMARY: You will understand why adding layers to a plain network can raise training error even when better solutions exist.
+COVERS: 1, 2
+BRIEF: Plain deeper networks can get worse training error than shallower ones because optimizers struggle to steer extra layers toward useful updates. This is called the degradation problem, not overfitting. Imagine tuning ten chained knobs to keep a steady room temperature when five already worked. Small nudges on every knob can push the room off track. The extra knobs do not break the physics, yet finding a good setting takes far longer.
+
+STEP: What happens to best possible accuracy when you add extra layers?
+TEXT: Sam tunes a five-knob mixer to hold a steady brightness level. Then Pat adds five more knobs in series to the same mixer. Pat can set all five new knobs to leave the light unchanged.
+ASK: What is the best brightness accuracy Pat can reach compared to Sam?
+RIGHT: At least as good as Sam's best accuracy
+WRONG: Worse than Sam's best accuracy because extra knobs add noise
+HINT: Think about what happens if Pat leaves the new knobs untouched.
+REVEAL: Pat can match Sam's result because doing nothing to extra knobs keeps the old setting intact. Adding noise is a choice or an accident, not a limit on what is possible.
+CALC: 100 - 0
+
+STEP: Why does Pat's ten-knob mixer still end up worse in practice?
+TEXT: Both Pat and Sam adjust knobs step by step using small trial-and-error nudges. A nudge is a small change to a knob to see if the light gets closer to the target. After a fixed number of trials, Pat's brightness is still farther from the target than Sam's.
+ASK: Why did Pat end up worse even though a good setting exists?
+RIGHT: Small trial-and-error steps struggle to find that good setting in time
+WRONG: The ten-knob mixer is mathematically unable to match the five-knob mixer
+HINT: Look at how Pat searches for the setting, not whether the setting exists.
+REVEAL: The good setting exists, so the limit comes from how the search moves rather than missing capacity. Thinking the extra knobs cannot represent it confuses capacity with search difficulty.
+CALC: 2 - 1
+
+STEP: Can a broken signal explain Pat's ten-knob trouble here?
+TEXT: Each knob has a clear indicator showing how much changing it helps. Even when those indicators stay strong and alive, Pat still improves slower than Sam.
+ASK: What does strong indicator feedback tell us about Pat's slower progress?
+RIGHT: A dead signal is not the only reason deeper training struggles
+WRONG: Strong indicator feedback guarantees Pat will beat Sam in fewer steps
+HINT: A live meter tells you the signal reaches back, not that the path is easy to tune.
+REVEAL: Healthy feedback rules out a dead signal, yet searching through many coupled knobs can still be slow. Assuming a live signal solves all search trouble misses how hard tuning stacked layers can be.
+CALC: 1 + 0
+
+STEP: What does the paper mean when it says a deeper model has a constructed solution?
+TEXT: The text says: "There exists a solution by construction to the deeper model: the added layers are identity mapping, and the other layers are copied from the learned shallower model." An identity mapping is a rule that passes its input straight through unchanged.
+ASK: What does "solution by construction" mean for training error in theory?
+RIGHT: Extra layers can copy a shallower model without hurting training error
+WRONG: Extra layers automatically copy the shallower model during training
+HINT: "By construction" means you can build it if you pick the right weights, not that training finds it for free.
+REVEAL: You can construct a zero-cost extension from a shallower model, so worse training error points to optimizer limits. Thinking training automatically finds it confuses existence with easy search.
+CALC: 10 - 9
+
+STEP: Why does the paper say vanishing gradients are unlikely to be the cause here?
+TEXT: The text says: "We argue that this optimization difficulty is unlikely to be caused by vanishing gradients." It notes that normalization keeps signals and gradients alive during training.
+ASK: Why does the paper point to search difficulty rather than vanishing gradients?
+RIGHT: Signals stay active, yet the deeper plain network still has higher training error
+WRONG: Vanishing gradients only happen when a network has fewer than eighteen layers
+HINT: Check what the paper says happens to signals and gradients when normalization is used.
+REVEAL: When signals and gradients do not vanish, worse training error shows that active gradients alone do not make deep search easy. Claiming vanishing gradients only happen in shallow networks ignores how deep stacks behave.
+CALC: 2 + 0
+
+RECAP: Adding more layers to a plain network can make training error worse even when better solutions exist. That happens because a deeper stack is harder to search with small updates, not because it lacks capacity. In our mixer story, Pat can match Sam by leaving extra knobs untouched. But small trial-and-error steps take too long to find good settings across many knobs. So extra layers can slow down optimization even when feedback signals stay alive. That's why the paper sees a degradation problem rather than just overfitting or vanishing gradients. Together, the larger solution space and the limits of step-by-step search explain why plain deeper networks got worse training error.
+TAKEAWAY: A larger model can have a good solution yet still train worse with standard updates.
+TAKEAWAY: Worse training error in a deeper plain network is an optimization problem, not overfitting.
+TAKEAWAY: Keeping signals alive helps training start, but does not guarantee fast convergence.
+TOPIC: Residual learning and shortcut connections
+TOPIC: Why residual blocks are easier to optimize
+TOPIC: Projection shortcuts when dimensions change
+
+LESSON: Residuals and Shortcut Paths
+SUMMARY: You will understand how learning a change around an input and adding a shortcut path helps training.
+COVERS: 3, 4
+BRIEF: This follows directly from why plain deeper networks struggle to find good updates across many stacked layers. Instead of forcing layers to invent a whole new mapping from scratch, we can learn a small adjustment added to the input. Picture walking to a spot ten paces east and adjusting by two paces instead of starting over. A direct shortcut lets the original signal pass through while extra layers learn adjustments.
+
+STEP: How does a small adjustment compare to starting from zero?
+TEXT: Sam wants to move a lamp from spot 10 to spot 12 on a shelf. Spot 10 is already known, so Sam only needs to add 2.
+ASK: Why is adding 2 from spot 10 often easier than learning spot 12 alone?
+RIGHT: The starting point is already near the goal, so only a small change is needed
+WRONG: Adding 2 never changes the final position on the shelf
+HINT: Compare how far the lamp moves from 10 to 12 versus from 0 to 12.
+REVEAL: Starting near the target means the adjustment is small and focused, making small updates more effective. Thinking it never changes the position confuses the offset with the final answer.
+CALC: 12 - 10
+
+STEP: What if the best move for a block is no change at all?
+TEXT: Suppose a block of layers should pass its input straight through unchanged. With a shortcut that adds the input to the block's output, the block only needs to output zero.
+ASK: What happens if the block's output is pushed toward zero?
+RIGHT: The block passes the input through via the shortcut
+WRONG: The output becomes zero and wipes out the input
+HINT: Remember the shortcut adds the input to the block's output.
+REVEAL: Adding zero to the input leaves the input intact through the shortcut path. Thinking the output becomes zero forgets that the shortcut adds to the block's output.
+CALC: 5 + 0
+
+FLOW: Input x -> Block F(x) -> Add (+) -> Output y
+FLOW: Input x ----------------> Add (+)
+CAPTION: Shortcut adds block output to input
+
+STEP: Why might a plain stack struggle to learn an identity mapping?
+TEXT: A plain stack must tune multiple layers together so their combined behavior equals the identity mapping. A residual block gives a direct identity path and asks the layers to learn the residual, which is the difference between desired output and input.
+ASK: Why can learning a residual be easier for a solver than learning the full mapping?
+RIGHT: The solver can push small residual changes toward zero instead of tuning a full mapping
+WRONG: A residual block removes all weights from the network so nothing needs tuning
+HINT: Think about what happens when the desired change from the input is small.
+REVEAL: Pushing weights or responses toward zero is often easier than sculpting a full mapping across stacked layers. Thinking weights disappear confuses parameter-free shortcuts with zero parameters everywhere.
+CALC: 3 - 3
+
+STEP: What is the trade-off when a shortcut must match different sizes?
+TEXT: Sometimes the input vector and the block output do not have the same size. A projection shortcut uses an extra operation to match their sizes before adding them.
+ASK: What is the main trade-off of using a projection shortcut instead of a plain identity shortcut?
+RIGHT: It matches sizes, at the cost of extra parameters or computation
+WRONG: It speeds up training with zero extra work and no size rule
+HINT: Adding two vectors requires matching sizes, and extra work has a cost.
+REVEAL: Matching sizes lets the sum work, while adding extra parameters or computation when dimensions change. Claiming zero extra cost ignores the work needed to match different sizes.
+CALC: 4 - 2
+
+STEP: What does the paper claim about identity shortcut connections?
+TEXT: The text says: "Identity shortcut connections add neither extra parameter nor computational complexity." That holds when the input and output have matching dimensions.
+ASK: What does this sentence tell us about comparing plain and residual networks?
+RIGHT: You can add identity shortcuts without changing the parameter count
+WRONG: Identity shortcuts make the network have fewer layers than a plain network
+HINT: Look at what the quote says is added or not added.
+REVEAL: Because identity shortcuts add no extra parameters, you can compare plain and residual models with matching depth and parameter counts. Saying they reduce layers misreads the shortcut as removing stacked layers.
+CALC: 1 + 0
+
+STEP: Why does the paper say the residual formulation may precondition the problem?
+TEXT: The text says: "If the optimal function is closer to an identity mapping than to a zero mapping, it should be easier for the solver to find the perturbations with reference to an identity mapping, than to learn the function as a new one."
+ASK: What assumption supports this claim about preconditioning?
+RIGHT: The target behavior is closer to keeping the input than starting from zero
+WRONG: Every target function in every task is identical to the input
+HINT: Notice the word "If" at the start of the quoted sentence.
+REVEAL: The paper treats this as a helpful condition when the target is near the identity mapping, not a universal law for every task. Assuming every target equals the input overstates what the quote says.
+CALC: 1 - 0
+
+RECAP: Building on why plain deeper networks struggle to search across many layers, residual learning changes what the layers predict. Instead of learning a full mapping from scratch, layers learn a residual, meaning the difference added onto the input. In our shelf example, moving from 10 to 12 by adding 2 is simpler than starting over. A shortcut path lets the input pass straight to the addition so a block can approach zero change easily. But matching different sizes can require extra work, such as a projection. That's why identity shortcuts are so clean when sizes match: they add no extra parameters. Together, the residual formulation and shortcut paths help optimizers make steady progress in deep networks.
+TAKEAWAY: Residual learning predicts a change relative to the input rather than a full mapping.
+TAKEAWAY: Identity shortcuts pass signals forward with no extra parameters when sizes match.
+TAKEAWAY: Matching mismatched sizes introduces extra work that plain identity shortcuts avoid.
+TOPIC: Bottleneck blocks in deeper residual networks
+TOPIC: How residual networks behave on very deep models
+TOPIC: Applying residual connections to other architectures
+END-U6A5B234A
+
+```

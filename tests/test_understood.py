@@ -149,7 +149,7 @@ class TextFormatTests(unittest.TestCase):
 FIXTURES = Path(__file__).parent / "fixtures"
 REAL_REPLIES = {"gemini_single.txt": "UTEST1234", "gemini_two_lessons.txt": "UTEST5678", "gemini_calc_words.txt": "U843799E7",
                 "gemini_series.txt": "U70B1C001", "gemini_plan.txt": "U70B1C001",
-                "gemini_story.txt": "U70B1C001"}
+                "gemini_story.txt": "U70B1C001", "gemini_needless_calc.txt": "U6A5B234A"}
 
 
 def py_summary(l):
@@ -258,8 +258,11 @@ class PhoneParityTests(unittest.TestCase):
         self.assertIsNone(js["nothing"])
         self.assertEqual(js["translation"], {"all": True, "answers": True, "alike": None, "half": None, "asked": True,
                                              "last": ["LANGUAGE", "HOW MUCH TO WRITE"]})
+        self.assertEqual(js["pdf"]["text"], "\n\n".join(f"Big idea {n}\nThe filter combines two guesses into one.\nA new column starts here and x k ends." for n in (1, 2)))
+        self.assertEqual(js["pdf"]["ranges"], [[12, 20], [7, 7], [40, 40], [3, 9], None])
+        self.assertFalse(js["pdf"]["scan"])
         self.assertEqual(js["shared"], {"kinds": ["topic", "text", "url", "text"], "marked": "the gain weighs both",
-                                        "paper": ["https://arxiv.org/html/1706.03762v7", "https://arxiv.org/abs/1706.03762v7"],
+                                        "paper": [f"https://arxiv.org/{k}/1706.03762v7" for k in ("html", "pdf", "abs")],
                                         "plain": ["https://a.org/x"], "cut": [False, True, True], "refs": False,
                                         "closed": 2, "focus": True, "last": True})
         self.assertEqual(js["math"], {"inline": [0, 2, 0, 0, 0], "safe": False, "latex": [True, True, False, False],

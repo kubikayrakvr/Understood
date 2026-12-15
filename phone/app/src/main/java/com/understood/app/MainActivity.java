@@ -74,6 +74,21 @@ public class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.resumed && window.resumed()", null);
     }
 
+    private static final int PICK_PDF = 7;
+
+    private void openFile(String uri) {
+        new Thread(() -> {
+            try { js("onPage", Share.file(this, uri).toString()); } catch (Exception e) { js("onPage", "{\"error\":\"file\"}"); }
+        }).start();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_PDF || result != RESULT_OK || data == null || data.getData() == null) return;
+        js("pickedPdf", data.getData().toString());
+    }
+
     /** Coming back from Gemini: the page checks the clipboard for its reply (only possible while focused). */
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
@@ -251,9 +266,31 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void readPage(String url) {
             new Thread(() -> {
-                try { js("onPage", Share.page(url).toString()); } catch (Exception e) { js("onPage", "{\"error\":\"site\"}"); }
+                try { js("onPage", Share.page(MainActivity.this, url).toString()); } catch (Exception e) { js("onPage", "{\"error\":\"site\"}"); }
             }).start();
         }
+
+        @JavascriptInterface public void readFile(String uri) { openFile(uri); }
+
+        /** Let the person choose a PDF; it arrives like a shared one. */
+        @JavascriptInterface public void pickPdf() {
+            runOnUiThread(() -> {
+                try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf"), PICK_PDF); }
+                catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, "No app here can show your files. Share the PDF to Understood instead.", Toast.LENGTH_LONG).show(); }
+            });
+        }
+
+        /** A piece of the PDF being read, as base64; "" at the end. */
+        @JavascriptInterface public String pdfPart(int from, int size) {
+            try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(Share.pdfFile(MainActivity.this), "r")) {
+                byte[] b = new byte[(int) Math.max(0, Math.min(Math.min(size, 1 << 20), f.length() - from))];
+                f.seek(from);
+                f.readFully(b);
+                return android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP);
+            } catch (IOException e) { return ""; }
+        }
+
+        @JavascriptInterface public void pdfDone() { Share.pdfFile(MainActivity.this).delete(); }
 
         /** Hand a question to Gemini, with the lesson step as context. */
         @JavascriptInterface public void ask(String text) { toGemini(text, false, false); }

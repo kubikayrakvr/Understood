@@ -175,6 +175,7 @@ p { margin: 0 0 14px; }
 <script src="katex/katex.min.js"></script>
 <script src="math.js"></script>
 <script src="read.js"></script>
+<script src="pdf.js"></script>
 <script src="lesson.js"></script>
 <script>
 "use strict";
@@ -343,11 +344,12 @@ let offered = [];
 function learnBody(kind) {
   offered = suggestions(kind);
   const list = offered.map((s, k) => `<button class="topic" data-k="${k}"><span>${esc(s.t)}${s.why ? `<span class="s">${esc(s.why)}</span>` : ""}</span></button>`).join("");
-  return kind === "code" ? list : `<div class="own"><input id="own" placeholder="Any topic, or paste a link" maxlength="30000"><button class="primary" id="owngo">Go</button></div>${list}`;
+  return kind === "code" ? list : `<div class="own"><input id="own" placeholder="Any topic, or paste a link" maxlength="30000"><button class="primary" id="owngo">Go</button></div>${N.pickPdf ? `<button class="linkish" id="ownpdf">Or choose a PDF</button>` : ""}${list}`;
 }
 function wireLearn(root) {
   root.querySelectorAll(".topic").forEach(b => b.onclick = () => learn(offered[+b.dataset.k]));
   const own = root.querySelector("#own");
+  if (root.querySelector("#ownpdf")) root.querySelector("#ownpdf").onclick = () => N.pickPdf();
   if (!own) return;
   const go = () => {
     const t = own.value.trim(), link = /https?:\/\/\S+|^(?:[\w-]+\.)+[a-z]{2,}\/\S+/i.exec(t);
@@ -371,7 +373,7 @@ function learnSheet(kind) {
 }
 function learn(s) {
   const read = s.read || (s.job ? null : reads().find(r => r.name.toLowerCase() === s.t.toLowerCase()));
-  if (read) s = { ...s, more: { ...s.more, text: read.text, whole: read.whole, focus: read.focus, lessons: read.focus || read.text.length < 1500 ? 1 : 2 } };
+  if (read) s = { ...s, more: { ...s.more, text: read.text, whole: read.whole, pdf: read.pdf, focus: read.focus, lessons: read.focus || read.text.length < 1500 ? 1 : 2 } };
   const pcs = JSON.parse(N.status()).computers;
   const token = s.job ? s.job.token : newToken();
   const req = s.job ? s.job.request : Lesson.topicRequest(token, s.t, { ...s.more, covered: lessons.filter(l => !(s.more?.ids || []).includes(l.id)).map(l => l.title) });
@@ -386,8 +388,16 @@ const reads = () => { try { return JSON.parse(localStorage.reads || "[]"); } cat
 let reading = null;   // the link being read: {left: [addresses to try], got, sheet}
 function takeShared() {
   const raw = N.shared ? N.shared() : "";
-  if (raw) useShared(JSON.parse(raw));
+  if (!raw) return;
+  const what = JSON.parse(raw);
+  what.file ? pickedPdf(what.file) : useShared(what);
 }
+window.pickedPdf = uri => {
+  document.querySelectorAll(".sheet").forEach(x => x.remove());
+  reading = { left: [], title: "", host: "" };
+  sharedSheet({ busy: true, title: "Your PDF" });
+  N.readFile(uri);
+};
 function useShared(what, ask) {
   const s = Read.sort(what);
   if (s.topic) return sharedSheet({ topic: s.topic });
@@ -399,34 +409,82 @@ function useShared(what, ask) {
 }
 window.onPage = json => {
   if (!reading || !$("#shared")) return;
-  const r = JSON.parse(json), got = r.html ? Read.article(r.html, r.url) : r.text ? Read.fit(r.text, 250) : null;
+  const r = JSON.parse(json);
+  if (reading.pdf && !r.html) return offerPdf(reading.pdf);   // the paper's web version isn't there: the PDF after all
+  if (r.pdf) return gotPdf(r);
+  const got = r.html ? Read.article(r.html, r.url) : r.text ? Read.fit(r.text, 250) : null;
+  if (reading.pdf && !got) return offerPdf(reading.pdf);
   if (!got && reading.left.length) return N.readPage(reading.left.shift());
   const { title, marked, host, ask } = reading;
   reading = null;
   if (got) return sharedSheet({ ...got, title: got.title || title || host, marked, host, ask });
-  sharedSheet({ failed: r.error === "pdf" ? "PDFs can't be read from a link." : r.error === "offline" ? "That page didn't answer. Are you online?" : "That page doesn't let me read its text.", title: title || host });
+  sharedSheet({ failed: r.error === "file" ? "That file can't be opened from here. Save it to your phone first, then share it." : r.error === "size" ? "That PDF is too big (over 60 MB)." : r.error === "offline" ? "That page didn't answer. Are you online?" : "That page doesn't let me read its text.", title: title || host });
 };
+async function gotPdf(r) {
+  const me = reading;
+  const fail = why => { if (reading === me) { reading = null; N.pdfDone && N.pdfDone(); sharedSheet({ failed: why, title: r.name || me.title, pdf: true }); } };
+  try {
+    const bytes = new Uint8Array(r.pdf), PART = 786432;   // a multiple of 3, so the pieces decode by themselves
+    for (let at = 0; at < r.pdf; at += PART) {
+      const s = atob(N.pdfPart(at, PART));
+      for (let i = 0; i < s.length; i++) bytes[at + i] = s.charCodeAt(i);
+      await new Promise(ok => setTimeout(ok));
+      if (reading !== me) return;
+    }
+    N.pdfDone && N.pdfDone();
+    const pdf = await Pdf.open(bytes), first = await Pdf.text(pdf, 1, pdf.pages, Read.ROOM);
+    if (reading !== me) return;
+    if (!Pdf.readable(first.text)) return fail("This PDF has no text I can read; its pages are probably pictures (a scan).");
+    me.pdf = { pdf, first, title: await Pdf.title(pdf, r.name || me.title) };
+    // A paper from arXiv: its web version has the formulas in one piece.
+    const id = me.host ? "" : (await Pdf.page(pdf, 1)).arxiv;
+    if (id) return N.readPage("https://arxiv.org/html/" + id);
+    offerPdf(me.pdf);
+  } catch (e) {
+    fail(e && e.name === "PasswordException" ? "This PDF is locked with a password." : "This PDF can't be opened. It may be damaged.");
+  }
+}
+function offerPdf({ pdf, first, title }) {
+  const { host, ask } = reading, got = Read.fit(first.text);
+  reading = null;
+  const all = first.last === pdf.pages && got.whole;
+  sharedSheet({ ...got, whole: all, title: title || host || "Your PDF", host: host || "PDF", ask, doc: pdf, upto: first.last });
+}
 function sharedSheet(s) {
   if ($("#shared")) $("#shared").remove();
   const d = document.createElement("div"); d.className = "sheet"; d.id = "shared";
-  const name = String(s.topic || s.title || "").slice(0, 80).trim(), n = s.text ? s.text.split(/\s+/).length : 0;
+  const short = (t, most = 80) => String(t || "").slice(0, most).trim(), name = short(s.topic || s.title), n = s.text ? s.text.split(/\s+/).length : 0;
   d.innerHTML = s.busy ? `<div><h2 style="margin-top:0">${esc(name)}</h2><p class="mute"><span class="spin"></span>Reading the page…</p></div>`
-    : s.failed ? `<div><h2 style="margin-top:0">Couldn't read it</h2><p class="mute">${esc(s.failed)} Select the part you want to understand instead, then choose Understood in the menu that pops up, or share it.</p><button class="primary" id="shok">OK</button></div>`
+    : s.failed ? `<div><h2 style="margin-top:0">Couldn't read it</h2><p class="mute">${esc(s.failed)}${s.pdf ? "" : " Select the part you want to understand instead, then choose Understood in the menu that pops up, or share it."}</p><button class="primary" id="shok">OK</button></div>`
     : `<div><div class="kicker" style="margin-top:0">Learn from this</div><h2 style="margin-top:0">${esc(name)}</h2>
-      ${s.text ? `<p class="mute small">${s.host ? esc(s.host) + " · " : ""}${s.whole ? `about ${n < 100 ? n : Math.round(n / 50) * 50} words` : "long, so only the first part"}<br>“${esc(s.text.replace(/\s+/g, " ").slice(0, 130))}…”</p>
-      <input id="shfocus" maxlength="500" placeholder="Optional: what don't you get?" value="${esc(s.marked ? "this part: " + s.marked.slice(0, 480) : s.ask || "")}">` : ""}
+      ${s.text ? `<p class="mute small">${s.host ? esc(s.host) + " · " : ""}${s.whole ? `about ${n < 100 ? n : Math.round(n / 50) * 50} words` : s.doc ? `${s.doc.pages} pages, too long for one go` : "long, so only the first part"}<br>“${esc(s.text.replace(/\s+/g, " ").slice(0, 130))}…”</p>
+      ${s.doc && !s.whole ? `<label class="small" style="display:flex;align-items:center;gap:10px;margin:0 0 10px"><span>Pages of the file</span><input id="shpages" inputmode="text" style="flex:1" value="1-${s.upto}"></label>` : ""}<input id="shfocus" maxlength="500" placeholder="Optional: what don't you get?" value="${esc(s.marked ? "this part: " + s.marked.slice(0, 480) : s.ask || "")}">` : ""}
       <button class="primary" id="shgo" style="margin-top:12px">Make lessons with Gemini</button></div>`;
   d.onclick = e => { if (e.target === d) { reading = null; d.remove(); } };
   document.body.append(d);
   if (s.failed) $("#shok").onclick = () => d.remove();
   if (!$("#shgo")) return;
-  $("#shgo").onclick = () => {
-    const b = $("#shgo"), p = pending();
+  $("#shgo").onclick = async () => {
+    const b = $("#shgo"), p = pending(), box = $("#shpages");
+    let name = s.topic ? short(s.topic) : short(s.title), cut = s;
+    if (box && box.value.replace(/\s/g, "") !== `1-${s.upto}`) {
+      const r = Pdf.range(box.value, s.doc.pages);
+      if (!r) return toast("Write the pages like 12-20");
+      b.disabled = true; b.textContent = "Reading the pages…";
+      const t = await Pdf.text(s.doc, r[0], r[1], Read.ROOM).catch(() => null), got = t && Read.fit(t.text, 100);
+      if (!d.isConnected) return;
+      b.disabled = false; b.textContent = "Make lessons with Gemini";
+      if (!got) return toast("There's hardly any text on those pages");
+      if (t.last < r[1] || !got.whole) { box.value = `${r[0]}-${t.last}`; if (t.last < r[1]) toast(`That's a lot at once, so up to page ${t.last}`); }
+      cut = { ...got, whole: false };
+      const tail = `, p. ${r[0]}${t.last > r[0] ? "-" + t.last : ""}`;
+      name = short(s.title, 80 - tail.length) + tail;
+    }
     if (p && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to drop what's waiting for Gemini"; return; }
     setPending(null);
     const focus = $("#shfocus") ? $("#shfocus").value.trim() : "", g = groupsOf(lessons.filter(l => kindOf(l) === "general")).find(x => x.name.toLowerCase() === name.toLowerCase());
     const more = g ? { ids: g.lessons.map(l => l.id), earlier: g.lessons.map(l => ({ title: l.title, summary: l.summary })), plan: g.plan, missing: focus } : undefined;
-    const read = s.text ? { name, text: s.text, whole: s.whole, focus } : null;
+    const read = s.text ? { name, text: cut.text, whole: cut.whole, focus, pdf: !!s.doc } : null;
     if (read) localStorage.reads = JSON.stringify(reads().filter(r => r.name.toLowerCase() !== name.toLowerCase()).concat(read).slice(-10));
     d.remove();
     learn({ t: name, read, more });

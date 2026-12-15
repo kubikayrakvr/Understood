@@ -20,7 +20,7 @@
   // Where to read a link: a paper's PDF has a web version too.
   function sources(url) {
     const m = /^https?:\/\/(?:www\.|export\.)?arxiv\.org\/(?:pdf|abs|html)\/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?)/.exec(url);
-    return m ? ["https://arxiv.org/html/" + m[1], "https://arxiv.org/abs/" + m[1]] : [url];
+    return m ? ["https://arxiv.org/html/" + m[1], "https://arxiv.org/pdf/" + m[1], "https://arxiv.org/abs/" + m[1]] : [url];
   }
 
   // The article in a page, without menus and such. null when there's too little to learn from.

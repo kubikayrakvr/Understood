@@ -82,8 +82,11 @@ the start. The app's own buttons stay in English, and so do lessons you make on 
 
 **Learn from something you're reading.** Share a page or a link with Understood, or select text and pick Understood in the
 menu that pops up (some apps hide it behind ⋮). Or paste a link or a passage where you'd type a topic. Say what you don't get, or leave it empty, and it becomes lessons under
-**General**. The phone reads the page itself and sends its text to Gemini. For arXiv papers it uses the web version. PDF
-files, and pages that need a login or build themselves with scripts, can't be read: select the text there instead.
+**General**. The phone reads the page itself and sends its text to Gemini. For arXiv papers it uses the web version.
+Pages that need a login or build themselves with scripts can't be read: select the text there instead.
+
+**PDFs.** Share a PDF file, or tap **Or choose a PDF** under the topic box. For long ones you can say which pages. PDFs
+don't store formulas as formulas, so those may come out scrambled; scans have no text to read.
 
 **Formulas.** LaTeX is drawn as formulas, in sentences and in snippets from LaTeX files (tap Source to see the code).
 
@@ -112,7 +115,8 @@ tap it, and the browser downloads the new version for you to install.
 
 ## For development
 
-Formulas are drawn by [KaTeX](https://katex.org) (MIT license), bundled in `phone/app/src/main/assets/katex`.
+Formulas are drawn by [KaTeX](https://katex.org) (MIT license), bundled in `phone/app/src/main/assets/katex`,
+and PDFs are read by [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), version 6.5.438 packed into one script with esbuild in `assets/pdfjs`.
 
 - Tests: `python -m unittest tests.test_understood` (with Node.js installed, this also checks that the phone's
   copy of the reply checker, `phone/app/src/main/assets/lesson.js`, agrees with `understood/lesson.py`)

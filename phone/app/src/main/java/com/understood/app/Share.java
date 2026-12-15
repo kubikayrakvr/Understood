@@ -1,14 +1,20 @@
 package com.understood.app;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -21,7 +27,7 @@ import java.util.regex.Pattern;
 
 /** "Share" and the text-selection menu in other apps: keeps what was shared and opens Understood with it. */
 public class Share extends Activity {
-    private static final int MAX_TEXT = 200_000, MAX_PAGE = 3_000_000;
+    private static final int MAX_TEXT = 200_000, MAX_PAGE = 3_000_000, MAX_PDF = 60_000_000;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -39,9 +45,47 @@ public class Share extends Activity {
             } catch (JSONException ignored) { }
         }
         // The one lesson screen there is, not a second one inside the app that shared.
-        startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        Intent open = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        @SuppressWarnings("deprecation") Uri file = in.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (file != null && "content".equals(file.getScheme())) {   // a PDF: read there, while this app may
+            try {
+                getSharedPreferences("share", MODE_PRIVATE).edit().putString("shared", new JSONObject().put("file", file.toString()).toString()).commit();
+                open.setClipData(ClipData.newRawUri("", file));
+                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (JSONException ignored) { }
+        }
+        try { startActivity(open); }
+        catch (SecurityException e) { startActivity(open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); }
         finish();
+    }
+
+    /** The PDF being read. There's one at a time; the page fetches it in pieces. */
+    static File pdfFile(Context c) { return new File(c.getCacheDir(), "reading.pdf"); }
+
+    /** A PDF another app shared, or one picked here: {pdf: size, name}, or {error}. */
+    static JSONObject file(Context c, String uri) throws JSONException {
+        JSONObject out = new JSONObject();
+        Uri u = Uri.parse(uri);
+        if (!"content".equals(u.getScheme())) return out.put("error", "file");
+        try (Cursor q = c.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (q != null && q.moveToFirst() && q.getString(0) != null) out.put("name", q.getString(0));
+        } catch (RuntimeException ignored) { }
+        try (InputStream in = c.getContentResolver().openInputStream(u)) {
+            return in == null ? out.put("error", "file") : keep(c, in, out);
+        } catch (IOException | RuntimeException e) { return out.put("error", "file"); }
+    }
+
+    private static JSONObject keep(Context c, InputStream in, JSONObject out) throws IOException, JSONException {
+        long size = 0;
+        try (FileOutputStream to = new FileOutputStream(pdfFile(c))) {
+            byte[] buf = new byte[65_536];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                if ((size += n) > MAX_PDF) return out.put("error", "size");
+                to.write(buf, 0, n);
+            }
+        }
+        return out.put("pdf", size);
     }
 
     /** What was shared, once; "" when there's nothing new. */
@@ -52,8 +96,8 @@ public class Share extends Activity {
         return s;
     }
 
-    /** A web page as {url, html}, or {url, error: "pdf" | "kind" | "site" | "offline"}. Only public addresses. */
-    static JSONObject page(String address) throws JSONException {
+    /** A web page as {url, html}, a PDF as {url, pdf: size} (see pdfFile), or {url, error: "kind" | "size" | "site" | "offline"}. Only public addresses. */
+    static JSONObject page(Context ctx, String address) throws JSONException {
         JSONObject out = new JSONObject().put("url", address);
         HttpURLConnection c = null;
         try {
@@ -76,7 +120,9 @@ public class Share extends Activity {
             }
             if (c.getResponseCode() != 200) return out.put("error", "site");
             String type = String.valueOf(c.getContentType()).toLowerCase(java.util.Locale.ROOT);
-            if (type.contains("pdf")) return out.put("error", "pdf");
+            if (type.contains("pdf") || (type.contains("octet-stream") && url.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".pdf"))) {
+                try (InputStream in = c.getInputStream()) { return keep(ctx, in, out); }
+            }
             if (!type.contains("html") && !type.contains("text/plain")) return out.put("error", "kind");
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             try (InputStream in = c.getInputStream()) {
