@@ -174,6 +174,7 @@ p { margin: 0 0 14px; }
 <div id="app"></div>
 <script src="katex/katex.min.js"></script>
 <script src="math.js"></script>
+<script src="read.js"></script>
 <script src="lesson.js"></script>
 <script>
 "use strict";
@@ -360,6 +361,8 @@ function learnSheet(kind) {
   wireLearn(d);
 }
 function learn(s) {
+  const read = s.read || (s.job ? null : reads().find(r => r.name.toLowerCase() === s.t.toLowerCase()));
+  if (read) s = { ...s, more: { ...s.more, text: read.text, whole: read.whole, focus: read.focus, lessons: read.focus || read.text.length < 1500 ? 1 : 2 } };
   const pcs = JSON.parse(N.status()).computers;
   const token = s.job ? s.job.token : newToken();
   const req = s.job ? s.job.request : Lesson.topicRequest(token, s.t, { ...s.more, covered: lessons.filter(l => !(s.more?.ids || []).includes(l.id)).map(l => l.title) });
@@ -367,6 +370,56 @@ function learn(s) {
   if ($(".sheet")) $(".sheet").remove();
   askLessons(req);
   home();
+}
+/* ------------------------------------------------------------ shared from another app */
+// The texts lessons were made from, so "Make the next lessons" still has them: [{name, text, whole, focus}]
+const reads = () => { try { return JSON.parse(localStorage.reads || "[]"); } catch (e) { return []; } };
+let reading = null;   // the link being read: {left: [addresses to try], got, sheet}
+function takeShared() {
+  const raw = N.shared ? N.shared() : "";
+  if (!raw) return;
+  const s = Read.sort(JSON.parse(raw));
+  if (s.topic) return sharedSheet({ topic: s.topic });
+  if (s.text) return sharedSheet({ ...Read.fit(s.text), title: s.title });
+  const [first, ...left] = Read.sources(s.url);
+  reading = { left, title: s.title, marked: s.marked, host: new URL(s.url).host.replace(/^www\./, "") };
+  sharedSheet({ busy: true, title: s.title || reading.host });
+  N.readPage(first);
+}
+window.onPage = json => {
+  if (!reading || !$("#shared")) return;
+  const r = JSON.parse(json), got = r.html ? Read.article(r.html, r.url) : r.text ? Read.fit(r.text, 250) : null;
+  if (!got && reading.left.length) return N.readPage(reading.left.shift());
+  const { title, marked, host } = reading;
+  reading = null;
+  if (got) return sharedSheet({ ...got, title: got.title || title || host, marked, host });
+  sharedSheet({ failed: r.error === "pdf" ? "PDFs can't be read from a link." : r.error === "offline" ? "That page didn't answer. Are you online?" : "That page doesn't let me read its text.", title: title || host });
+};
+function sharedSheet(s) {
+  if ($("#shared")) $("#shared").remove();
+  const d = document.createElement("div"); d.className = "sheet"; d.id = "shared";
+  const name = String(s.topic || s.title || "").slice(0, 80).trim(), n = s.text ? s.text.split(/\s+/).length : 0;
+  d.innerHTML = s.busy ? `<div><h2 style="margin-top:0">${esc(name)}</h2><p class="mute"><span class="spin"></span>Reading the page…</p></div>`
+    : s.failed ? `<div><h2 style="margin-top:0">Couldn't read it</h2><p class="mute">${esc(s.failed)} Select the part you want to understand instead, then choose Understood in the menu that pops up, or share it.</p><button class="primary" id="shok">OK</button></div>`
+    : `<div><div class="kicker" style="margin-top:0">Learn from this</div><h2 style="margin-top:0">${esc(name)}</h2>
+      ${s.text ? `<p class="mute small">${s.host ? esc(s.host) + " · " : ""}${s.whole ? `about ${n < 100 ? n : Math.round(n / 50) * 50} words` : "long, so only the first part"}<br>“${esc(s.text.replace(/\s+/g, " ").slice(0, 130))}…”</p>
+      <input id="shfocus" maxlength="500" placeholder="Optional: what don't you get?" value="${esc(s.marked ? "this part: " + s.marked.slice(0, 480) : "")}">` : ""}
+      <button class="primary" id="shgo" style="margin-top:12px">Make lessons with Gemini</button></div>`;
+  d.onclick = e => { if (e.target === d) { reading = null; d.remove(); } };
+  document.body.append(d);
+  if (s.failed) $("#shok").onclick = () => d.remove();
+  if (!$("#shgo")) return;
+  $("#shgo").onclick = () => {
+    const b = $("#shgo"), p = pending();
+    if (p && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to drop what's waiting for Gemini"; return; }
+    setPending(null);
+    const focus = $("#shfocus") ? $("#shfocus").value.trim() : "", g = groupsOf(lessons.filter(l => kindOf(l) === "general")).find(x => x.name.toLowerCase() === name.toLowerCase());
+    const more = g ? { ids: g.lessons.map(l => l.id), earlier: g.lessons.map(l => ({ title: l.title, summary: l.summary })), plan: g.plan, missing: focus } : undefined;
+    const read = s.text ? { name, text: s.text, whole: s.whole, focus } : null;
+    if (read) localStorage.reads = JSON.stringify(reads().filter(r => r.name.toLowerCase() !== name.toLowerCase()).concat(read).slice(-10));
+    d.remove();
+    learn({ t: name, read, more });
+  };
 }
 const newToken = () => "U" + Array.from({ length: 8 }, () => "0123456789ABCDEF"[Math.floor(Math.random() * 16)]).join("");
 
@@ -1170,8 +1223,9 @@ window.onPaired = json => {
 };
 
 // Coming back to the app: refresh, and quietly pick up anything new (on the bus the computer isn't there; that's fine).
-window.resumed = () => { if (auto() && $("#autosheet")) { $("#autosheet").remove(); toast("The helper is on"); } if (view.name === "home") { home(); if (JSON.parse(N.status()).computers.length) N.quietSync(); } };
+window.resumed = () => { takeShared(); if (auto() && $("#autosheet")) { $("#autosheet").remove(); toast("The helper is on"); } if (view.name === "home") { home(); if (JSON.parse(N.status()).computers.length) N.quietSync(); } };
 home();
+takeShared();
 if (JSON.parse(N.status()).computers.length) N.quietSync();
 </script>
 </body>

@@ -246,6 +246,15 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Text or a link another app shared with Understood: {text, subject}, or "". */
+        @JavascriptInterface public String shared() { return Share.take(MainActivity.this); }
+
+        @JavascriptInterface public void readPage(String url) {
+            new Thread(() -> {
+                try { js("onPage", Share.page(url).toString()); } catch (Exception e) { js("onPage", "{\"error\":\"site\"}"); }
+            }).start();
+        }
+
         /** Hand a question to Gemini, with the lesson step as context. */
         @JavascriptInterface public void ask(String text) { toGemini(text, false, false); }
 

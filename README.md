@@ -80,6 +80,11 @@ Gemini translates the lesson; after that it switches right away, also offline. Y
 their English name in parentheses. The settings on the phone have the language, and a switch to get new lessons in it from
 the start. The app's own buttons stay in English, and so do lessons you make on the computer.
 
+**Learn from something you're reading.** Share a page or a link with Understood, or select text and pick Understood in the
+menu that pops up (some apps hide it behind ⋮). Say what you don't get, or leave it empty, and it becomes lessons under
+**General**. The phone reads the page itself and sends its text to Gemini. For arXiv papers it uses the web version. PDF
+files, and pages that need a login or build themselves with scripts, can't be read: select the text there instead.
+
 **Formulas.** LaTeX is drawn as formulas, in sentences and in snippets from LaTeX files (tap Source to see the code).
 
 **Explain it in your own words.** At the end of a lesson, say the idea in a sentence or two (typed or dictated, in any

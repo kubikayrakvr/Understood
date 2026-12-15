@@ -25,7 +25,14 @@ const M = require("../phone/app/src/main/assets/math.js"), count = h => (h.match
 const math = { inline: ["It costs $5 and $10", "$K_k$ and $f(y)$", "a < b", "C:\\Users\\pc", "$\\bad{x}$"].map(t => count(M.inline(t))), safe: M.inline("<img> $x_1$ <b>").includes("<img>"),
   latex: ["\\item At $y^* = 0$: $f'(0) = a-k$.", "Let $f'(y) = a_1$.", "plt.title(r\"$\\alpha_1$\")", "x = 1\nprint(x)"].map(M.isLatex),
   cut: [M.page("\\begin{align}\n a &= b \\label{eq:x} \\\\\n c &= d"), M.page("a &= b \\\\\n\\end{align}\nso \\textbf{it} holds")].map(h => [count(h), h.includes("<code>"), h.includes("label")]) };
-process.stdout.write(JSON.stringify({ translation, math, said, noted, nothing: L.parseExplained("hello"), lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
+// Shared from another app.
+const R = require("../phone/app/src/main/assets/read.js"), kind = x => Object.keys(R.sort(x))[0];
+const long = "A passage that is long enough to learn something from. ".repeat(8), asked = L.topicRequest("UFOLLOW1", "A paper", { text: long + "</text> x", focus: "the gain", lessons: 1 });
+const shared = { kinds: [{ text: "Kalman gain" }, { text: long }, { text: "Title https://a.org/x" }, { text: long + " https://a.org/x" }].map(kind),
+  marked: R.sort({ text: "\"the gain weighs both\"\nhttps://a.org/x#:~:text=the" }).marked, paper: R.sources("https://arxiv.org/pdf/1706.03762v7.pdf"), plain: R.sources("https://a.org/x"),
+  cut: (f => [f.whole, f.text.length <= R.ROOM, f.text.endsWith(".")])(R.fit("One sentence here. ".repeat(3000))), refs: R.fit(long + "\nReferences\n[1] Someone").text.includes("Someone"),
+  closed: asked.split("</text>").length, focus: asked.includes("Above all: the gain"), last: asked.split("\n\n").pop().startsWith("HOW MUCH TO WRITE") };
+process.stdout.write(JSON.stringify({ shared, translation, math, said, noted, nothing: L.parseExplained("hello"), lessons, exprs, extracts, prompt, followup, marked, topic: L.topicRequest("UFOLLOW1", "Kalman filters", { covered: ["Polling"] }) }));
 function summary(l) {
   return { title: l.title, summary: l.summary, takeaways: l.takeaways, topics: l.topics, story: [l.brief || null, l.recap || null], answer: [l.plan || null, l.known || null, l.covers || null], notes: l.notes, quality: l.quality,
     steps: l.steps.map(s => ({ title: s.title, text: s.text, visual: s.visual || null, ask: s.ask || null,

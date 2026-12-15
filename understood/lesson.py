@@ -72,7 +72,7 @@ WRONG: a tempting wrong choice
 WRONG: optionally one more wrong choice
 HINT: a nudge that doesn't give it away
 REVEAL: why the right one is right and why the wrong one is tempting
-CALC: optional, when the choices are numbers: an arithmetic expression like 3*(8-2) that gives the right one
+CALC: always, when the right choice is a number I have to work out: an arithmetic expression like 3*(8-2) or 16**0.5 that gives it. My app recomputes it to catch mistakes. Pick values that come out round, and put exactly one number in each choice
 (next STEP: ... and so on; a step may skip ASK/RIGHT/WRONG/HINT/REVEAL to just show something)
 RECAP: the whole story tied together, after the last step (5-8 short sentences, on one line)
 TAKEAWAY: one line to remember (2-4 of these, after the RECAP)

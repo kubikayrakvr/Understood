@@ -258,6 +258,10 @@ class PhoneParityTests(unittest.TestCase):
         self.assertIsNone(js["nothing"])
         self.assertEqual(js["translation"], {"all": True, "answers": True, "alike": None, "half": None, "asked": True,
                                              "last": ["LANGUAGE", "HOW MUCH TO WRITE"]})
+        self.assertEqual(js["shared"], {"kinds": ["topic", "text", "url", "text"], "marked": "the gain weighs both",
+                                        "paper": ["https://arxiv.org/html/1706.03762v7", "https://arxiv.org/abs/1706.03762v7"],
+                                        "plain": ["https://a.org/x"], "cut": [False, True, True], "refs": False,
+                                        "closed": 2, "focus": True, "last": True})
         self.assertEqual(js["math"], {"inline": [0, 2, 0, 0, 0], "safe": False, "latex": [True, True, False, False],
                                       "cut": [[1, False, False], [1, False, False]]})
         self.assertEqual(js["marked"], [[[s.get("visual", {}).get("where") for s in l["steps"]] for l in made]])
