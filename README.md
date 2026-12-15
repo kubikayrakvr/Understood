@@ -6,9 +6,13 @@ one small question per screen, made for a bus ride with music on.
 Your computer notices which code changed. Gemini (the free website, no API key) writes the lesson.
 Your phone picks it up over Wi-Fi.
 
+You need a computer with Python 3.10 or newer, an Android phone (8.0 or newer) and a Google account for Gemini.
+Windows is tested; Linux should work but hasn't been tried yet.
+
 ## Set up once
 
-1. Run `Understood.pyw` (double-click it; it needs Python 3.10 or newer).
+1. Download this project (**Code > Download ZIP**, then unpack it, or `git clone`) and run `Understood.pyw` (double-click it).
+   There's nothing else to install. On Linux, run `python3 Understood.pyw`; some systems need the `python3-tk` package.
 2. Pick the folders your projects live in.
 3. Click **Phone** and follow the three steps: open the address it shows in Chrome on your phone,
    install the app, tap **Connect**, then click **Allow** on the computer.
@@ -83,8 +87,8 @@ their English name in parentheses. The settings on the phone have the language, 
 the start. The app's own buttons stay in English, and so do lessons you make on the computer.
 
 **Learn from something you're reading.** Share a page or a link with Understood, or select text and pick Understood in the
-menu that pops up (some apps hide it behind ⋮). Or paste a link or a passage where you'd type a topic. Say what you don't get, or leave it empty, and it becomes lessons under
-**General**. The phone reads the page itself and sends its text to Gemini. For arXiv papers it uses the web version.
+menu that pops up (some apps hide it behind ⋮). Or paste a link or a passage where you'd type a topic. Say what you
+don't get, or leave it empty, and it becomes lessons under **General**. The phone reads the page itself and sends its text to Gemini. For arXiv papers it uses the web version.
 Pages that need a login or build themselves with scripts can't be read: select the text there instead.
 
 **PDFs.** Share a PDF file, or tap **Or choose a PDF** under the topic box. For long ones you can say which pages. PDFs
@@ -126,3 +130,9 @@ and PDFs are read by [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), v
   `understood/Understood.apk` (with its version in `Understood.json`), which the desktop serves to phones at `http://<computer>:47820/app`.
 - To try the lesson player in a desktop browser, open `phone/app/src/main/assets/player.html`
   (a stand-in for the phone's code lets it run without a phone).
+- Building needs Android Studio (or a JDK 17+ and the Android SDK). The app is signed with your own debug key, so a phone
+  that has the version from this repository needs that one removed first, which also removes its lessons and progress.
+
+## License
+
+[MIT](LICENSE). The bundled KaTeX and pdf.js keep their own licenses, next to their files.
