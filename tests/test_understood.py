@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -11,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from understood import changes, jobs, lesson, scan, why
+from understood import changes, jobs, lesson, qr, scan, why
 from understood.net import PhoneLink
 from understood.state import State
 
@@ -699,6 +700,57 @@ class PhoneLinkTests(unittest.TestCase):
             self.assertEqual(self.http("POST", "/pair", body={"device": "Stranger"})[0], 403)
         finally:
             type(self).decision = True
+
+
+class QrTests(unittest.TestCase):
+    """The install address as a QR code on the computer's Phone screen."""
+    URL = "http://192.168.1.20:47820/app"
+
+    def test_size_grows_with_the_text_and_stops_at_version_6(self):
+        self.assertEqual(len(qr.make("a" * 14)), 21)
+        self.assertEqual(len(qr.make("a" * 15)), 25)
+        self.assertEqual(len(qr.make(self.URL)), 29)
+        self.assertEqual(len(qr.make("a" * 106)), 41)
+        self.assertIsNone(qr.make("a" * 107))
+
+    def test_finders_timing_and_dark_module(self):
+        m = qr.make(self.URL)
+        n = len(m)
+        ring = [[r in (0, 6) or c in (0, 6) or (2 <= r <= 4 and 2 <= c <= 4) for c in range(7)] for r in range(7)]
+        for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):
+            self.assertEqual([row[c0:c0 + 7] for row in m[r0:r0 + 7]], ring)
+        self.assertEqual([m[6][i] for i in range(8, n - 8)], [i % 2 == 0 for i in range(8, n - 8)])
+        self.assertTrue(m[n - 8][8])
+
+    def test_format_info_says_level_m_and_both_copies_agree(self):
+        m = qr.make(self.URL)
+        n = len(m)
+        first = [m[i][8] for i in range(6)] + [m[7][8], m[8][8], m[8][7]] + [m[8][14 - i] for i in range(9, 15)]
+        second = [m[8][n - 1 - i] for i in range(8)] + [m[n - 15 + i][8] for i in range(8, 15)]
+        self.assertEqual(first, second)
+        bits = sum(b << i for i, b in enumerate(first)) ^ 0x5412
+        self.assertEqual(bits >> 13, 0b00)   # level M
+        self.assertEqual(bits, qr._format_bits(bits >> 10 & 7) ^ 0x5412)
+
+    def test_error_correction_checks_out(self):
+        for text in (self.URL, "b" * 60, "c" * 100):   # one, two and four blocks
+            version = len(qr.make(text)) // 4 - 4
+            ecn, dn, blocks = qr._BLOCKS[version]
+            words = qr._codewords(text.encode(), version)
+            data, ecs = words[:dn * blocks], words[dn * blocks:]
+            for b in range(blocks):
+                block = data[b::blocks] + ecs[b::blocks]
+                for i in range(ecn):   # every root of the generator is a root of the codeword
+                    acc = 0
+                    for w in block:
+                        acc = qr._mul(acc, qr._EXP[i]) ^ w
+                    self.assertEqual(acc, 0, (text[:10], b, i))
+
+    def test_known_code(self):
+        # this exact grid was read back correctly by a QR scanner (zbar) when the change was made
+        bits = "".join("1" if x else "0" for row in qr.make(self.URL) for x in row)
+        self.assertEqual(hashlib.sha256(bits.encode()).hexdigest(),
+                         "f2e39af1f3f796709a7a618a8a0d525078aecb44a21a1f7cc24b9681f675c680")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from . import changes, jobs, lesson, why
+from . import changes, jobs, lesson, qr, why
 from .net import PORT, PhoneLink, lan_address
 from .scan import excerpt, source
 from .state import State
@@ -62,7 +62,7 @@ class App:
         global SCALE
         SCALE = max(1.0, root.winfo_fpixels("1i") / 96)
         root.title("Understood")
-        root.geometry(f"{px(470)}x{px(560)}")
+        root.geometry(f"{px(470)}x{px(600)}")
         root.minsize(px(420), px(500))
         root.configure(bg=PAPER)
         root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -372,16 +372,32 @@ class App:
         self.kicker("Your phone")
         self.big("Get lessons on your phone")
         self.text("1.  Connect your Android phone to the same Wi-Fi as this computer.", INK)
-        self.text(f"2.  On the phone, open this address in Chrome and install the app:", INK)
-        e = tk.Entry(self.body, font=font(12, "bold"), fg=TEAL, bg="white", relief="flat",
-                     readonlybackground="white")
-        e.insert(0, f"http://{ip}:{PORT}/app")
+        self.text("2.  Scan this with the phone's camera, or type the address into Chrome. Then install the app.",
+                  INK)
+        url = f"http://{ip}:{PORT}/app"
+        box = tk.Frame(self.body, bg=PAPER)
+        box.pack(fill="x", pady=6)
+        code = qr.make(url)
+        if code:
+            qr_canvas(box, code).pack(side="left", padx=(0, 14))
+        side = tk.Frame(box, bg=PAPER)
+        side.pack(side="left", fill="x", expand=True, anchor="n" if code else "w")
+        e = tk.Entry(side, font=font(11, "bold"), fg=TEAL, bg="white", relief="flat", readonlybackground="white")
+        e.insert(0, url)
         e.config(state="readonly")
-        e.pack(fill="x", pady=6, ipady=6)
+        e.pack(fill="x", ipady=6)
+        copied = tk.Label(side, text="", font=font(9), bg=PAPER, fg=TEAL)
+
+        def copy():
+            self._copy(url)
+            copied.config(text="Copied")
+        self.button("Copy the address", copy, False, side)
+        copied.pack(side="left")
         self.text("3.  Open Understood on the phone and tap Connect. Click Allow here when asked.", INK)
-        self.text("Windows may ask whether Python can use private networks the first time: allow it, "
-                  "otherwise the phone can't reach this computer.", MUTE, 9)
         devs = self.s.d["devices"]
+        if not devs:
+            self.text("Windows may ask whether Python can use private networks the first time: allow it, "
+                      "otherwise the phone can't reach this computer.", MUTE, 9)
         if devs:
             self.kicker("Connected")
             for tok, d in list(devs.items()):
@@ -473,6 +489,19 @@ class App:
             self.s.d["folders"].append(db["path"])
         self.s.d["migrated"] = True
         self.s.save()
+
+
+def qr_canvas(parent, code, module=None):
+    """Draws a QR code: dark squares on white, with the four-module light border scanners need."""
+    module = module or max(3, px(150) // (len(code) + 8))
+    size = (len(code) + 8) * module
+    c = tk.Canvas(parent, width=size, height=size, bg="white", highlightthickness=0, bd=0)
+    for r, row in enumerate(code):
+        for col, dark in enumerate(row):
+            if dark:
+                x, y = (col + 4) * module, (r + 4) * module
+                c.create_rectangle(x, y, x + module, y + module, fill=INK, width=0)
+    return c
 
 
 # ------------------------------------------------------------ start at login

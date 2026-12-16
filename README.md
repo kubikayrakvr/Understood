@@ -35,8 +35,8 @@ You only do this once per computer, and one phone can connect to several compute
 1. Download the project (**Code > Download ZIP**, then unpack it) and double-click `Understood.pyw`. There's nothing else
    to install. On Linux, run `python3 Understood.pyw`; you might need the `python3-tk` package.
 2. Pick the folders your projects are in. It won't look for code anywhere else.
-3. Click **Phone** and follow the steps: open the address it shows in Chrome on your phone, install the app,
-   tap **Connect**, then click **Allow** on the computer. If Windows asks whether Python can use private networks, allow it.
+3. Click **Phone** and follow the steps: scan the QR code with your phone's camera (or type the address it shows
+   into Chrome), install the app, tap **Connect**, then click **Allow** on the computer. If Windows asks whether Python can use private networks, allow it.
 4. If you don't want to think about it again, tick "Start quietly when I log in" under **Folders**.
 
 ## Using it
