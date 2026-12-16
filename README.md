@@ -35,8 +35,8 @@ You only do this once per computer, and one phone can connect to several compute
 1. Download the project (**Code > Download ZIP**, then unpack it) and double-click `Understood.pyw`. There's nothing else
    to install. On Linux, run `python3 Understood.pyw`; you might need the `python3-tk` package.
 2. Pick the folders your projects are in. It won't look for code anywhere else.
-3. Click **Phone** and follow the steps: open the address it shows in Chrome on your phone, install the app,
-   tap **Connect**, then click **Allow** on the computer. If Windows asks whether Python can use private networks, allow it.
+3. Click **Phone** and follow the steps: scan the QR code with your phone's camera (or type the address it shows
+   into Chrome), install the app, tap **Connect**, then click **Allow** on the computer. If Windows asks whether Python can use private networks, allow it.
 4. If you don't want to think about it again, tick "Start quietly when I log in" under **Folders**.
 
 ## Using it
@@ -111,8 +111,9 @@ It's optional and off by default. A few things to know before you turn it on:
 - It skips hidden folders, things like `node_modules`, `venv` and `build`, and files with "secret", "password" or
   "credential" in their name.
 - It only reads your code, it never changes it.
-- The code a lesson is about does get sent to Gemini. Lines that look like passwords, keys, emails or ID numbers are taken out
-  first, but no filter catches everything, so don't add folders you wouldn't want to send.
+- The code a lesson is about does get sent to Gemini. Passwords, tokens, keys, webhook links, emails and ID numbers are
+  replaced with `<redacted>` first (the rest of the line stays, so the lesson can still explain it), and private key
+  blocks are left out. No filter catches everything though, so don't add folders you wouldn't want to send.
 - The one exception to the folders is your agent chats, and only if you turn that on. Then it also reads `.claude/projects`
   and `.codex/sessions` in your user folder. It filters those too, and your phone shows you the text so you can leave it out.
   If you make the lessons on the computer, it's in the request you paste.
@@ -128,10 +129,35 @@ It's optional and off by default. A few things to know before you turn it on:
   `lesson.js` agrees with `understood/lesson.py`.
 - `build_apk.bat` builds the phone app. You need Android Studio, or JDK 17+ and the Android SDK. After that, connected phones
   offer the update by themselves.
-- Your build is signed with your own debug key, so a phone that has the version from here needs that one removed first.
-  That also deletes the lessons and progress on it.
+- Sign your builds with your own release key (below). Android only updates an app in place when the new build has the
+  same key as the old one, so with one key kept for good, every update keeps the lessons and progress on the phone.
+  Without a key, the build falls back to Android's debug key, which differs per computer.
 - You can try the lesson screen without a phone by opening `phone/app/src/main/assets/player.html` in a browser.
 - If a lesson fails and you want to know why, Gemini's last reply is in `last_reply.txt`, next to your lessons.
+
+### Signing the phone app
+
+You do this once. Create a key and keep it outside the project folder (back it up too: if you lose it, the next update
+means reinstalling the app):
+
+```
+keytool -genkeypair -v -keystore "%USERPROFILE%\understood-release.jks" -alias understood -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then create `phone/keystore.properties` (it's in `.gitignore`, so it never gets committed):
+
+```
+storeFile=C:/Users/you/understood-release.jks
+storePassword=the password you picked
+keyAlias=understood
+keyPassword=the password you picked
+```
+
+Instead of the file you can set `UNDERSTOOD_KEYSTORE`, `UNDERSTOOD_KEYSTORE_PASSWORD`, `UNDERSTOOD_KEY_ALIAS` and
+`UNDERSTOOD_KEY_PASSWORD`. The first build with the new key can't update an app that was signed with a different key, so
+before you reinstall, open **Your computers > Move my progress to a reinstalled app** on the phone, copy your progress,
+and paste it back after reinstalling. Your lessons come back from the computer by themselves. If your phone's app
+doesn't have that button yet, build once more before setting up the key, so the phone updates in place and gets it.
 
 Formulas are drawn by [KaTeX](https://katex.org) (MIT) and PDFs are read by [pdf.js](https://mozilla.github.io/pdf.js/)
 (Apache 2.0, version 6.5.438, packed into one file with esbuild).

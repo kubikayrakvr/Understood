@@ -7,6 +7,7 @@ import platform
 import secrets
 import sys
 import threading
+import time
 from pathlib import Path
 
 
@@ -68,6 +69,16 @@ class State:
             dest.mkdir(exist_ok=True)
             src.replace(dest / src.name)
         return True
+
+    def picked_up(self, lesson: dict) -> bool:
+        """Whether a phone has fetched this lesson yet: made on a phone, or made before a phone's last sync."""
+        if lesson.get("made_on") == "phone":
+            return True
+        try:
+            made = time.mktime(time.strptime(lesson.get("created", "")[:19], "%Y-%m-%dT%H:%M:%S"))
+        except (ValueError, OverflowError):
+            return True   # no usable time: don't claim it's still waiting
+        return any((d.get("last_sync") or 0) >= made for d in self.d["devices"].values())
 
     def add_lesson(self, lesson: dict):
         with self.lock:

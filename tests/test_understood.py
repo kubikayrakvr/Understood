@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -11,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from understood import changes, jobs, lesson, scan, why
+from understood import changes, jobs, lesson, qr, scan, why
 from understood.net import PhoneLink
 from understood.state import State
 
@@ -459,7 +460,7 @@ class ChangeTests(unittest.TestCase):
             ((_, note, src),) = changes.bundle([c])
             self.assertEqual(note, "new file")
             self.assertEqual(src, "# %% cell 1\nL2  # ## Why KL\nL3  # ![p]()\n# %% cell 2\nL5  import torch\nL6  lr = 3e-4\n"
-                                  "# %% cell 3\nL9  loss = kl(p, q)")
+                                  "# %% cell 3\nL8  login('<redacted>')\nL9  loss = kl(p, q)")
             taught[c.path] = {"hash": c.file.digest, "source": c.file.text}
             self.notebook(nb, cells, output="other output", count=9)      # only ran it again
             self.assertEqual(changes.candidates([d], taught), [])
@@ -487,7 +488,38 @@ class ChangeTests(unittest.TestCase):
 
     def test_decimals_are_not_ids(self):
         rows = list(scan.clean_lines('<inertia ixx="0.00012345678"/>\nid = 24011079'))
-        self.assertEqual([n for n, _ in rows], [1])
+        self.assertEqual(rows, [(1, '<inertia ixx="0.00012345678"/>'), (2, "id = <number>")])
+
+    def test_secrets_are_redacted_and_the_code_stays(self):
+        cases = {
+            'TOKEN = "ya29.a0AfH6SMBx1234567890abcdef"': 'TOKEN = "<redacted>"',
+            'auth_token = "abcd1234efgh5678ijkl"': 'auth_token = "<redacted>"',
+            'pwd = "MyPa55word!"': 'pwd = "<redacted>"',
+            'headers = {"Authorization": "Basic dXNlcjpwYXNz"}': 'headers = {"Authorization": "Basic <redacted>"}',
+            'hook = "https://hooks.slack.com/services/T000/B000/XXXXXXXX"': 'hook = "https://hooks.slack.com/<redacted>"',
+            'sifre = "gizli123"': 'sifre = "<redacted>"',
+            '\u015fifre = "gizli123"': '\u015fifre = "<redacted>"',
+            'parola: "Ankara06!"': 'parola: "<redacted>"',
+            'export DB_PASSWORD=hunter2': 'export DB_PASSWORD=<redacted>',
+            'login(password="hunter2")': 'login(password="<redacted>")',
+            'config["password"] = "hunter2"': 'config["password"] = "<redacted>"',
+            'url = "postgres://admin:hunter2@db.example.com/prod"': 'url = "postgres://<redacted>@db.example.com/prod"',
+            'stripe.api_key = "sk_' 'live_51HabcdefghijklmnopqrstuvwX"': 'stripe.api_key = "<redacted>"',
+            'login("hf_abcdefghijklmnopqrstuvwxyz")': 'login("<redacted>")',
+            'mail = "ada@example.com"': 'mail = "<email>"',
+            # Nothing secret here: these stay as they are, so the lesson can still explain them.
+            'client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])': None,
+            'headers = {"Authorization": f"Bearer {token}"}': None,
+            'if password == stored_password:': None,
+            'token = get_token()': None,
+            'f(password=password)': None,
+        }
+        for line, want in cases.items():
+            self.assertEqual(dict(scan.clean_lines(line)), {1: want or line}, line)
+
+    def test_private_key_blocks_are_dropped(self):
+        text = "a = 1\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\nb = 2"
+        self.assertEqual([l for _, l in scan.clean_lines(text)], ["a = 1", "b = 2"])
 
     def test_bundle_shares_budget(self):
         with tempfile.TemporaryDirectory() as d:
@@ -668,6 +700,85 @@ class PhoneLinkTests(unittest.TestCase):
             self.assertEqual(self.http("POST", "/pair", body={"device": "Stranger"})[0], 403)
         finally:
             type(self).decision = True
+
+
+class QrTests(unittest.TestCase):
+    """The install address as a QR code on the computer's Phone screen."""
+    URL = "http://192.168.1.20:47820/app"
+
+    def test_size_grows_with_the_text_and_stops_at_version_6(self):
+        self.assertEqual(len(qr.make("a" * 14)), 21)
+        self.assertEqual(len(qr.make("a" * 15)), 25)
+        self.assertEqual(len(qr.make(self.URL)), 29)
+        self.assertEqual(len(qr.make("a" * 106)), 41)
+        self.assertIsNone(qr.make("a" * 107))
+
+    def test_finders_timing_and_dark_module(self):
+        m = qr.make(self.URL)
+        n = len(m)
+        ring = [[r in (0, 6) or c in (0, 6) or (2 <= r <= 4 and 2 <= c <= 4) for c in range(7)] for r in range(7)]
+        for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):
+            self.assertEqual([row[c0:c0 + 7] for row in m[r0:r0 + 7]], ring)
+        self.assertEqual([m[6][i] for i in range(8, n - 8)], [i % 2 == 0 for i in range(8, n - 8)])
+        self.assertTrue(m[n - 8][8])
+
+    def test_format_info_says_level_m_and_both_copies_agree(self):
+        m = qr.make(self.URL)
+        n = len(m)
+        first = [m[i][8] for i in range(6)] + [m[7][8], m[8][8], m[8][7]] + [m[8][14 - i] for i in range(9, 15)]
+        second = [m[8][n - 1 - i] for i in range(8)] + [m[n - 15 + i][8] for i in range(8, 15)]
+        self.assertEqual(first, second)
+        bits = sum(b << i for i, b in enumerate(first)) ^ 0x5412
+        self.assertEqual(bits >> 13, 0b00)   # level M
+        self.assertEqual(bits, qr._format_bits(bits >> 10 & 7) ^ 0x5412)
+
+    def test_error_correction_checks_out(self):
+        for text in (self.URL, "b" * 60, "c" * 100):   # one, two and four blocks
+            version = len(qr.make(text)) // 4 - 4
+            ecn, dn, blocks = qr._BLOCKS[version]
+            words = qr._codewords(text.encode(), version)
+            data, ecs = words[:dn * blocks], words[dn * blocks:]
+            for b in range(blocks):
+                block = data[b::blocks] + ecs[b::blocks]
+                for i in range(ecn):   # every root of the generator is a root of the codeword
+                    acc = 0
+                    for w in block:
+                        acc = qr._mul(acc, qr._EXP[i]) ^ w
+                    self.assertEqual(acc, 0, (text[:10], b, i))
+
+    def test_known_code(self):
+        # this exact grid was read back correctly by a QR scanner (zbar) when the change was made
+        bits = "".join("1" if x else "0" for row in qr.make(self.URL) for x in row)
+        self.assertEqual(hashlib.sha256(bits.encode()).hexdigest(),
+                         "f2e39af1f3f796709a7a618a8a0d525078aecb44a21a1f7cc24b9681f675c680")
+
+
+class PickedUpTests(unittest.TestCase):
+    """The computer only says a lesson is on the phone once a phone has fetched it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.s = State(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def made(self, ago_s, **kw):
+        return {"created": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ago_s)), **kw}
+
+    def test_waiting_until_a_phone_syncs(self):
+        new = self.made(0)
+        self.assertFalse(self.s.picked_up(new))   # no phone at all
+        self.s.d["devices"]["t"] = {"name": "Pixel", "last_sync": time.time() - 600}
+        self.assertFalse(self.s.picked_up(new))
+        self.assertTrue(self.s.picked_up(self.made(3600)))
+        self.s.d["devices"]["u"] = {"name": "Other", "last_sync": time.time() + 5}
+        self.assertTrue(self.s.picked_up(new))   # any phone counts
+
+    def test_made_on_the_phone_or_no_time(self):
+        self.assertTrue(self.s.picked_up(self.made(0, made_on="phone")))
+        self.assertTrue(self.s.picked_up({"created": "garbage"}))
+        self.assertTrue(self.s.picked_up({}))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from . import changes, jobs, lesson, why
+from . import changes, jobs, lesson, qr, why
 from .net import PORT, PhoneLink, lan_address
 from .scan import excerpt, source
 from .state import State
@@ -58,11 +58,12 @@ class App:
         self.request_text = self.source_text = ""
         self.cands = []
         self.done_lesson = None
+        self.where = None
 
         global SCALE
         SCALE = max(1.0, root.winfo_fpixels("1i") / 96)
         root.title("Understood")
-        root.geometry(f"{px(470)}x{px(560)}")
+        root.geometry(f"{px(470)}x{px(600)}")
         root.minsize(px(420), px(500))
         root.configure(bg=PAPER)
         root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -108,8 +109,8 @@ class App:
                         set_autostart(True)
             elif kind == "show":
                 self.show()
-            elif kind == "synced":
-                self.footer()
+            elif kind == "synced":   # on the home screen, lessons may have moved from waiting to on the phone
+                self.home() if self.where == "home" and not self.token else self.footer()
             elif kind == "made" and not self.token:
                 self.home()   # the phone brought lessons back: refresh what's left to learn
         if self.token:
@@ -143,6 +144,7 @@ class App:
 
     # ------------------------------------------------------------ widgets
     def clear(self):
+        self.where = None
         for w in self.body.winfo_children():
             w.destroy()
 
@@ -177,7 +179,8 @@ class App:
         devs = list(self.s.d["devices"].values())
         if devs:
             d = max(devs, key=lambda x: x.get("last_sync") or 0)
-            status = f"📱  {d['name']} · last picked up lessons {ago(d.get('last_sync'))}"
+            name = d["name"] if len(d["name"]) <= 22 else d["name"][:21] + "…"
+            status = f"📱  {name} · last picked up lessons {ago(d.get('last_sync'))}"
         else:
             status = "📱  No phone connected yet"
         tk.Label(self.foot, text=status, font=font(9), bg=PAPER, fg=MUTE).pack(side="left")
@@ -205,24 +208,34 @@ class App:
             names = ",  ".join(Path(c.label).name for c in shown[:4]) + ("  …" if len(shown) > 4 else "")
             self.text(f"{names}\nlast edit {ago(max(c.file.mtime for c in cands))}")
             self.button("Make lessons" if len(cands) > 1 else "Make a lesson", lambda: self.make(shown))
-            note = (f"Gemini gets the {len(shown)} most recent and picks the ideas worth learning."
-                    if len(cands) > 1 else "")
+            note = ("" if len(cands) == 1 else
+                    f"Gemini gets all {len(cands)} and picks the ideas worth learning." if len(cands) == len(shown) else
+                    f"Gemini gets the {len(shown)} most recent and picks the ideas worth learning.")
             if self.s.d["devices"]:
                 note = (note + "\n" if note else "") + "Or make them on your phone, on the go: it gets this too."
             row = tk.Frame(self.body, bg=PAPER)
             row.pack(anchor="w", pady=(10, 0))
             if note:
-                tk.Label(row, text=note, font=font(9), bg=PAPER, fg=MUTE).pack(anchor="w")
+                tk.Label(row, text=note, font=font(9), bg=PAPER, fg=MUTE, justify="left",
+                         wraplength=px(405)).pack(anchor="w")
             self.linkbtn(row, "Or pick one file", self.pick_file).pack(anchor="w", pady=(4, 0))
         else:
             self.big("Nothing new since your last lesson.")
             self.text("When you or your agents change code in your folders, it will show up here.")
             self.button("Pick a file anyway", self.pick_file, primary=False)
         recent = self.s.lessons()[-3:][::-1]
-        if recent:
-            self.kicker("On your phone")
-            for l in recent:
+        waiting = [l for l in recent if not self.s.picked_up(l)]
+        there = [l for l in recent if l not in waiting]
+        if waiting:
+            self.kicker("Waiting for your phone")
+            for l in waiting:
                 self.text("•  " + l["title"], INK)
+            self.text("It picks them up the next time it's on the same Wi-Fi as this computer.", MUTE, 9)
+        if there:
+            self.kicker("On your phone")
+            for l in there:
+                self.text("•  " + l["title"], INK)
+        self.where = "home"
 
     def pick_file(self):
         p = filedialog.askopenfilename(title="Which file should the lesson be about?", parent=self.r)
@@ -372,16 +385,32 @@ class App:
         self.kicker("Your phone")
         self.big("Get lessons on your phone")
         self.text("1.  Connect your Android phone to the same Wi-Fi as this computer.", INK)
-        self.text(f"2.  On the phone, open this address in Chrome and install the app:", INK)
-        e = tk.Entry(self.body, font=font(12, "bold"), fg=TEAL, bg="white", relief="flat",
-                     readonlybackground="white")
-        e.insert(0, f"http://{ip}:{PORT}/app")
+        self.text("2.  Scan this with the phone's camera, or type the address into Chrome. Then install the app.",
+                  INK)
+        url = f"http://{ip}:{PORT}/app"
+        box = tk.Frame(self.body, bg=PAPER)
+        box.pack(fill="x", pady=6)
+        code = qr.make(url)
+        if code:
+            qr_canvas(box, code).pack(side="left", padx=(0, 14))
+        side = tk.Frame(box, bg=PAPER)
+        side.pack(side="left", fill="x", expand=True, anchor="n" if code else "w")
+        e = tk.Entry(side, font=font(11, "bold"), fg=TEAL, bg="white", relief="flat", readonlybackground="white")
+        e.insert(0, url)
         e.config(state="readonly")
-        e.pack(fill="x", pady=6, ipady=6)
+        e.pack(fill="x", ipady=6)
+        copied = tk.Label(side, text="", font=font(9), bg=PAPER, fg=TEAL)
+
+        def copy():
+            self._copy(url)
+            copied.config(text="Copied")
+        self.button("Copy the address", copy, False, side)
+        copied.pack(side="left")
         self.text("3.  Open Understood on the phone and tap Connect. Click Allow here when asked.", INK)
-        self.text("Windows may ask whether Python can use private networks the first time: allow it, "
-                  "otherwise the phone can't reach this computer.", MUTE, 9)
         devs = self.s.d["devices"]
+        if not devs:
+            self.text("Windows may ask whether Python can use private networks the first time: allow it, "
+                      "otherwise the phone can't reach this computer.", MUTE, 9)
         if devs:
             self.kicker("Connected")
             for tok, d in list(devs.items()):
@@ -473,6 +502,19 @@ class App:
             self.s.d["folders"].append(db["path"])
         self.s.d["migrated"] = True
         self.s.save()
+
+
+def qr_canvas(parent, code, module=None):
+    """Draws a QR code: dark squares on white, with the four-module light border scanners need."""
+    module = module or max(3, px(150) // (len(code) + 8))
+    size = (len(code) + 8) * module
+    c = tk.Canvas(parent, width=size, height=size, bg="white", highlightthickness=0, bd=0)
+    for r, row in enumerate(code):
+        for col, dark in enumerate(row):
+            if dark:
+                x, y = (col + 4) * module, (r + 4) * module
+                c.create_rectangle(x, y, x + module, y + module, fill=INK, width=0)
+    return c
 
 
 # ------------------------------------------------------------ start at login

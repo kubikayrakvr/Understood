@@ -12,7 +12,7 @@ import re
 import time
 from pathlib import Path
 
-from .scan import EMAIL, LONG_ID, SECRET_LINE
+from .scan import EMAIL, LONG_ID, SECRET_LINE, redact
 
 _CHAT = re.compile(r'"role": ?"(?:user|assistant)"|"type": ?"(?:response_item|session_meta|turn_context)"')
 # Sentences that give a reason. Only a preference: in other languages it falls back to how the explanation begins.
@@ -89,7 +89,7 @@ def clean(text: str, limit: int) -> str:
     me = _my_names()
     keep = []
     for s in re.split(r"(?<=[.!?])\s+|\n+", text):
-        if SECRET_LINE.search(s) or EMAIL.search(s) or LONG_ID.search(s) or _PRIVATE.search(s):
+        if SECRET_LINE.search(s) or EMAIL.search(s) or LONG_ID.search(s) or _PRIVATE.search(s) or redact(s) != s:
             continue
         if me and re.search(rf"\b(?:{me})\b", s, re.I):
             continue

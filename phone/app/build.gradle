@@ -1,5 +1,17 @@
 plugins { id "com.android.application" }
 
+// The release key: from phone/keystore.properties (never committed) or from environment variables.
+// One key for every build means the phone can always update in place, keeping its lessons and progress.
+def keyProps = new Properties()
+def keyFile = rootProject.file("keystore.properties")
+if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+def keyValue = { String name, String env -> keyProps.getProperty(name) ?: System.getenv(env) }
+def releaseStore = keyValue("storeFile", "UNDERSTOOD_KEYSTORE")
+if (!releaseStore) {
+    logger.warn("Understood: no release key set up (see 'Signing the phone app' in the README), so this build is " +
+            "signed with the debug key. A phone that has a release-signed build can't update to it.")
+}
+
 android {
     namespace "com.understood.app"
     compileSdk 36
@@ -11,11 +23,21 @@ android {
         versionCode(((System.currentTimeMillis() - 1767225600000L).intdiv(60000L)) as int)
         versionName "1." + new Date().format("yyMMdd.HHmm")
     }
+    signingConfigs {
+        release {
+            if (releaseStore) {
+                storeFile rootProject.file(releaseStore)
+                storePassword keyValue("storePassword", "UNDERSTOOD_KEYSTORE_PASSWORD")
+                keyAlias keyValue("keyAlias", "UNDERSTOOD_KEY_ALIAS")
+                keyPassword keyValue("keyPassword", "UNDERSTOOD_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
-            // Signed with the local debug key so it can be sideloaded without a keystore setup.
-            signingConfig signingConfigs.debug
+            // Without a release key it falls back to the local debug key, so a fresh clone still builds.
+            signingConfig releaseStore ? signingConfigs.release : signingConfigs.debug
         }
     }
     compileOptions {
