@@ -129,10 +129,35 @@ It's optional and off by default. A few things to know before you turn it on:
   `lesson.js` agrees with `understood/lesson.py`.
 - `build_apk.bat` builds the phone app. You need Android Studio, or JDK 17+ and the Android SDK. After that, connected phones
   offer the update by themselves.
-- Your build is signed with your own debug key, so a phone that has the version from here needs that one removed first.
-  That also deletes the lessons and progress on it.
+- Sign your builds with your own release key (below). Android only updates an app in place when the new build has the
+  same key as the old one, so with one key kept for good, every update keeps the lessons and progress on the phone.
+  Without a key, the build falls back to Android's debug key, which differs per computer.
 - You can try the lesson screen without a phone by opening `phone/app/src/main/assets/player.html` in a browser.
 - If a lesson fails and you want to know why, Gemini's last reply is in `last_reply.txt`, next to your lessons.
+
+### Signing the phone app
+
+You do this once. Create a key and keep it outside the project folder (back it up too: if you lose it, the next update
+means reinstalling the app):
+
+```
+keytool -genkeypair -v -keystore "%USERPROFILE%\understood-release.jks" -alias understood -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then create `phone/keystore.properties` (it's in `.gitignore`, so it never gets committed):
+
+```
+storeFile=C:/Users/you/understood-release.jks
+storePassword=the password you picked
+keyAlias=understood
+keyPassword=the password you picked
+```
+
+Instead of the file you can set `UNDERSTOOD_KEYSTORE`, `UNDERSTOOD_KEYSTORE_PASSWORD`, `UNDERSTOOD_KEY_ALIAS` and
+`UNDERSTOOD_KEY_PASSWORD`. The first build with the new key can't update an app that was signed with a different key, so
+before you reinstall, open **Your computers > Move my progress to a reinstalled app** on the phone, copy your progress,
+and paste it back after reinstalling. Your lessons come back from the computer by themselves. If your phone's app
+doesn't have that button yet, build once more before setting up the key, so the phone updates in place and gets it.
 
 Formulas are drawn by [KaTeX](https://katex.org) (MIT) and PDFs are read by [pdf.js](https://mozilla.github.io/pdf.js/)
 (Apache 2.0, version 6.5.438, packed into one file with esbuild).
