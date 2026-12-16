@@ -753,5 +753,33 @@ class QrTests(unittest.TestCase):
                          "f2e39af1f3f796709a7a618a8a0d525078aecb44a21a1f7cc24b9681f675c680")
 
 
+class PickedUpTests(unittest.TestCase):
+    """The computer only says a lesson is on the phone once a phone has fetched it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.s = State(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def made(self, ago_s, **kw):
+        return {"created": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ago_s)), **kw}
+
+    def test_waiting_until_a_phone_syncs(self):
+        new = self.made(0)
+        self.assertFalse(self.s.picked_up(new))   # no phone at all
+        self.s.d["devices"]["t"] = {"name": "Pixel", "last_sync": time.time() - 600}
+        self.assertFalse(self.s.picked_up(new))
+        self.assertTrue(self.s.picked_up(self.made(3600)))
+        self.s.d["devices"]["u"] = {"name": "Other", "last_sync": time.time() + 5}
+        self.assertTrue(self.s.picked_up(new))   # any phone counts
+
+    def test_made_on_the_phone_or_no_time(self):
+        self.assertTrue(self.s.picked_up(self.made(0, made_on="phone")))
+        self.assertTrue(self.s.picked_up({"created": "garbage"}))
+        self.assertTrue(self.s.picked_up({}))
+
+
 if __name__ == "__main__":
     unittest.main()

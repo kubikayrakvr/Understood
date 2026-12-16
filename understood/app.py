@@ -58,6 +58,7 @@ class App:
         self.request_text = self.source_text = ""
         self.cands = []
         self.done_lesson = None
+        self.where = None
 
         global SCALE
         SCALE = max(1.0, root.winfo_fpixels("1i") / 96)
@@ -108,8 +109,8 @@ class App:
                         set_autostart(True)
             elif kind == "show":
                 self.show()
-            elif kind == "synced":
-                self.footer()
+            elif kind == "synced":   # on the home screen, lessons may have moved from waiting to on the phone
+                self.home() if self.where == "home" and not self.token else self.footer()
             elif kind == "made" and not self.token:
                 self.home()   # the phone brought lessons back: refresh what's left to learn
         if self.token:
@@ -143,6 +144,7 @@ class App:
 
     # ------------------------------------------------------------ widgets
     def clear(self):
+        self.where = None
         for w in self.body.winfo_children():
             w.destroy()
 
@@ -177,7 +179,8 @@ class App:
         devs = list(self.s.d["devices"].values())
         if devs:
             d = max(devs, key=lambda x: x.get("last_sync") or 0)
-            status = f"📱  {d['name']} · last picked up lessons {ago(d.get('last_sync'))}"
+            name = d["name"] if len(d["name"]) <= 22 else d["name"][:21] + "…"
+            status = f"📱  {name} · last picked up lessons {ago(d.get('last_sync'))}"
         else:
             status = "📱  No phone connected yet"
         tk.Label(self.foot, text=status, font=font(9), bg=PAPER, fg=MUTE).pack(side="left")
@@ -205,24 +208,34 @@ class App:
             names = ",  ".join(Path(c.label).name for c in shown[:4]) + ("  …" if len(shown) > 4 else "")
             self.text(f"{names}\nlast edit {ago(max(c.file.mtime for c in cands))}")
             self.button("Make lessons" if len(cands) > 1 else "Make a lesson", lambda: self.make(shown))
-            note = (f"Gemini gets the {len(shown)} most recent and picks the ideas worth learning."
-                    if len(cands) > 1 else "")
+            note = ("" if len(cands) == 1 else
+                    f"Gemini gets all {len(cands)} and picks the ideas worth learning." if len(cands) == len(shown) else
+                    f"Gemini gets the {len(shown)} most recent and picks the ideas worth learning.")
             if self.s.d["devices"]:
                 note = (note + "\n" if note else "") + "Or make them on your phone, on the go: it gets this too."
             row = tk.Frame(self.body, bg=PAPER)
             row.pack(anchor="w", pady=(10, 0))
             if note:
-                tk.Label(row, text=note, font=font(9), bg=PAPER, fg=MUTE).pack(anchor="w")
+                tk.Label(row, text=note, font=font(9), bg=PAPER, fg=MUTE, justify="left",
+                         wraplength=px(405)).pack(anchor="w")
             self.linkbtn(row, "Or pick one file", self.pick_file).pack(anchor="w", pady=(4, 0))
         else:
             self.big("Nothing new since your last lesson.")
             self.text("When you or your agents change code in your folders, it will show up here.")
             self.button("Pick a file anyway", self.pick_file, primary=False)
         recent = self.s.lessons()[-3:][::-1]
-        if recent:
-            self.kicker("On your phone")
-            for l in recent:
+        waiting = [l for l in recent if not self.s.picked_up(l)]
+        there = [l for l in recent if l not in waiting]
+        if waiting:
+            self.kicker("Waiting for your phone")
+            for l in waiting:
                 self.text("•  " + l["title"], INK)
+            self.text("It picks them up the next time it's on the same Wi-Fi as this computer.", MUTE, 9)
+        if there:
+            self.kicker("On your phone")
+            for l in there:
+                self.text("•  " + l["title"], INK)
+        self.where = "home"
 
     def pick_file(self):
         p = filedialog.askopenfilename(title="Which file should the lesson be about?", parent=self.r)
