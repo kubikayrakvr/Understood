@@ -865,7 +865,8 @@ function computers() {
     <input id="about" maxlength="200" placeholder="e.g. I study biology and build web apps" value="${esc(about())}">
     <p class="small" style="margin:20px 0 6px">When English gets in the way <span class="mute">A button in each lesson switches to this language.</span></p>
     ${langSelect()}
-    <label class="opt" style="margin-top:14px"><input type="checkbox" id="langnew" ${localStorage.langnew === "on" ? "checked" : ""}><span>Write new lessons in it from the start</span></label></div>`;
+    <label class="opt" style="margin-top:14px"><input type="checkbox" id="langnew" ${localStorage.langnew === "on" ? "checked" : ""}><span>Write new lessons in it from the start</span></label>
+    <button class="linkish" id="moveprog" style="padding:16px 0 0">Move my progress to a reinstalled app</button></div>`;
   d.onclick = e => { if (e.target === d) d.remove(); };
   document.body.append(d);
   d.querySelectorAll(".pcrow button").forEach(b => b.onclick = () => {
@@ -883,6 +884,31 @@ function computers() {
   $("#temp").onchange = e => { localStorage.temp = e.target.checked ? "on" : "off"; if (view.name === "home") home(); };
   $("#now").onclick = () => { d.remove(); N.sync(); home(); };
   $("#add").onclick = () => { d.remove(); connect(); };
+  $("#moveprog").onclick = () => { d.remove(); moveSheet(); };
+}
+
+/* ------------------------------------------------------------ moving progress to a reinstalled app */
+const MOVE = "understood-progress:";
+function moveSheet() {
+  const d = document.createElement("div"); d.className = "sheet";
+  d.innerHTML = `<div><h2 style="margin-top:0">Move your progress</h2>
+    <p class="mute">Before you reinstall the app, tap Check now so your computer has every lesson, then copy your progress and keep the text somewhere safe, like a note or a message to yourself. After reinstalling and connecting again, copy that text once more and tap Paste.</p>
+    <button class="primary" id="mcopy">Copy my progress</button><button class="ghost" id="mpaste">Paste progress</button></div>`;
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  document.body.append(d);
+  $("#mcopy").onclick = () => { N.copy(MOVE + JSON.stringify({ v: 1, progress, ls: { ...localStorage } })); toast("Copied. Keep it somewhere safe."); };
+  $("#mpaste").onclick = () => {
+    const t = String(N.clipboard() || "").trim();
+    if (!t.startsWith(MOVE)) return toast("Copy the progress text first");
+    let b = null;
+    try { b = JSON.parse(t.slice(MOVE.length)); } catch (e) { }
+    if (!b || typeof b.progress !== "object" || !b.progress) return toast("That text looks damaged");
+    for (const [id, p] of Object.entries(b.progress))   // what's already done here stays done
+      if (p && typeof p === "object" && !(progress[id] && progress[id].done)) progress[id] = p;
+    for (const [k, v] of Object.entries(b.ls || {}))
+      if (typeof v === "string" && localStorage.getItem(k) === null) localStorage.setItem(k, v);
+    save(); d.remove(); home(); toast("Your progress is back");
+  };
 }
 
 function ring(f) {
