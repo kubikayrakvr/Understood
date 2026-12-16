@@ -29,6 +29,7 @@ BUILT_MARKS = {"COLCON_IGNORE", "CATKIN_IGNORE", ".catkin"}
 MAX_BYTES = 400_000
 MAX_NOTEBOOK = 30_000_000   # nearly all of a big notebook is pictures in its outputs, which aren't read
 
+# Lines that mention a secret, used to drop whole sentences from agent chats (see why.py).
 SECRET_LINE = re.compile(
     r"(?i)api[_-]?key|password|passwd|access_token|secret|bearer\s|private key|"
     r"(?:student|employee|öğrenci|ogrenci)[ _-]*(?:id|no|num)|"
@@ -37,6 +38,48 @@ SECRET_LINE = re.compile(
     r"\b[0-9a-f]{40}\b")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 LONG_ID = re.compile(r"(?<!\d\.)\b\d{8,12}\b")   # not the decimals of 0.00012345678
+
+# ---- redacting code: the secret goes, the line stays, so the lesson can still talk about it
+HIDDEN = "<redacted>"
+# Keys whose shape gives them away wherever they are.
+KEY_SHAPES = re.compile(
+    r"\bhf_\w{20,}|\bsk-[\w-]{20,}|\b[sr]k_(?:live|test)_\w{16,}|\bgh[a-z]_\w{20,}|\bgithub_pat_\w{20,}|"
+    r"\bglpat-[\w-]{20,}|\bnpm_\w{30,}|\bAIza[\w-]{30,}|\bya29\.[\w.-]{20,}|\bAKIA[0-9A-Z]{16}\b|"
+    r"\bxox[abposr]-[\w-]{10,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|(?i:\b[0-9a-f]{40}\b)")
+# Addresses that are themselves the password: incoming webhooks.
+WEBHOOK = re.compile(r"(?i)(https?://(?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|"
+                     r"[\w-]+\.webhook\.office\.com|outlook\.office\.com/webhook))/[^\s\"'`<>]+")
+URL_LOGIN = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@:\"'`]+:[^\s/@\"'`]+@")    # postgres://user:pass@host
+AUTH_HEADER = re.compile(r"(?i)\b(Basic|Bearer|Token|Digest)\s+[A-Za-z0-9._~+/=-]{8,}")
+# Names that hold secrets, English and Turkish: DB_PASSWORD, auth_token, pwd, sifre, parola...
+_NAME = (r"[\w.-]*?(?:pass(?:wd|word|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|auth|"
+         r"credentials?|private[_-]?key|[sş]ifre|parola|anahtar)[\w.-]*")
+ASSIGNED_TEXT = re.compile(rf"(?i)(\b{_NAME}[\"']?\]?\s*(?::=|==|!=|=>|=|:)\s*[rbuf]?)([\"'`])((?:(?!\2).)+)\2")
+ASSIGNED_BARE = re.compile(rf"(?i)(\b{_NAME}=)(?=[^\s;#\"'`$({{]*[\d!@#%^&*+/])[^\s;#\"'`$({{]+")   # PASSWORD=hunter2 in a shell
+ID_LABEL = re.compile(r"(?i)(?:student|employee|öğrenci|ogrenci)[ _-]*(?:id|no|num)")
+
+
+def redact(line: str) -> str | None:
+    """The line with secrets, e-mail addresses and ID numbers replaced, or None when it can't be made safe."""
+    line = WEBHOOK.sub(lambda m: f"{m.group(1)}/{HIDDEN}", line)
+    line = URL_LOGIN.sub(lambda m: f"{m.group(1)}{HIDDEN}@", line)
+    line = KEY_SHAPES.sub(HIDDEN, line)
+    line = AUTH_HEADER.sub(lambda m: f"{m.group(1)} {HIDDEN}", line)
+    line = ASSIGNED_TEXT.sub(lambda m: m.group(1) + m.group(2) + (m.group(3) if _harmless(m.group(3)) else HIDDEN) + m.group(2), line)
+    line = ASSIGNED_BARE.sub(lambda m: m.group(1) + HIDDEN, line)
+    line = EMAIL.sub("<email>", line)
+    if ID_LABEL.search(line):
+        line = re.sub(r"\d{4,}", "<number>", line)
+    line = LONG_ID.sub("<number>", line)
+    return None if KEY_SHAPES.search(line) else line
+
+
+def _harmless(value: str) -> bool:
+    """Values that only name something: a placeholder, an environment variable, a field, a template."""
+    v = value.strip()
+    return (not v or HIDDEN in v or "{" in v or re.fullmatch(r"[A-Z][A-Z0-9_]*", v) is not None   # os.environ["DB_PASSWORD"]
+            or re.fullmatch(r"(?i)[a-z_]*(?:pass(?:wd|word)?|pwd|token|key|secret|auth\w*|sifre|parola)[a-z_]*", v) is not None
+            or re.fullmatch(r"(?i)(?:changeme|your[\w-]*|xxx+|\*+|\.\.\.|<[^<>]*>|none|null|true|false)", v) is not None)
 
 
 @dataclass
@@ -151,9 +194,10 @@ def diff_lines(new: str, old: str):
 def clean_lines(text: str, asm: bool = False):
     """Yield (line_no, line) pairs that are safe to share.
 
-    Drops blank/decorative lines, private keys, and lines with credentials,
-    e-mail addresses or long numeric identifiers. In assembly, a trailing
-    ``; comment`` holding such data is cut instead of dropping the instruction.
+    Drops blank/decorative lines and private keys. Passwords, tokens, keys,
+    e-mail addresses and long numeric identifiers are replaced in place, so the
+    code around them can still be taught. In assembly, a trailing ``; comment``
+    holding such data is cut instead.
     """
     lines = text.split("\n")
     # Some exports wrap every line with a trailing backslash; undo that.
@@ -171,13 +215,13 @@ def clean_lines(text: str, asm: bool = False):
             continue
         if not line.strip() or re.fullmatch(r"\s*(;|//|#|--)[=_*~ -]*", line):
             continue
-        if SECRET_LINE.search(line) or EMAIL.search(line) or LONG_ID.search(line):
-            if asm and ";" in line:
-                line = line.split(";")[0].rstrip()
-                if not line.strip() or SECRET_LINE.search(line) or EMAIL.search(line) or LONG_ID.search(line):
-                    continue
-            else:
+        if asm and ";" in line and redact(line.split(";", 1)[1]) != line.split(";", 1)[1]:
+            line = line.split(";")[0].rstrip()   # a comment holding personal data goes, the instruction stays
+            if not line.strip():
                 continue
+        line = redact(line)
+        if line is None:
+            continue
         yield i, line.expandtabs(4)
 
 

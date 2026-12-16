@@ -111,8 +111,9 @@ It's optional and off by default. A few things to know before you turn it on:
 - It skips hidden folders, things like `node_modules`, `venv` and `build`, and files with "secret", "password" or
   "credential" in their name.
 - It only reads your code, it never changes it.
-- The code a lesson is about does get sent to Gemini. Lines that look like passwords, keys, emails or ID numbers are taken out
-  first, but no filter catches everything, so don't add folders you wouldn't want to send.
+- The code a lesson is about does get sent to Gemini. Passwords, tokens, keys, webhook links, emails and ID numbers are
+  replaced with `<redacted>` first (the rest of the line stays, so the lesson can still explain it), and private key
+  blocks are left out. No filter catches everything though, so don't add folders you wouldn't want to send.
 - The one exception to the folders is your agent chats, and only if you turn that on. Then it also reads `.claude/projects`
   and `.codex/sessions` in your user folder. It filters those too, and your phone shows you the text so you can leave it out.
   If you make the lessons on the computer, it's in the request you paste.

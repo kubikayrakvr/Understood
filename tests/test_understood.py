@@ -459,7 +459,7 @@ class ChangeTests(unittest.TestCase):
             ((_, note, src),) = changes.bundle([c])
             self.assertEqual(note, "new file")
             self.assertEqual(src, "# %% cell 1\nL2  # ## Why KL\nL3  # ![p]()\n# %% cell 2\nL5  import torch\nL6  lr = 3e-4\n"
-                                  "# %% cell 3\nL9  loss = kl(p, q)")
+                                  "# %% cell 3\nL8  login('<redacted>')\nL9  loss = kl(p, q)")
             taught[c.path] = {"hash": c.file.digest, "source": c.file.text}
             self.notebook(nb, cells, output="other output", count=9)      # only ran it again
             self.assertEqual(changes.candidates([d], taught), [])
@@ -487,7 +487,38 @@ class ChangeTests(unittest.TestCase):
 
     def test_decimals_are_not_ids(self):
         rows = list(scan.clean_lines('<inertia ixx="0.00012345678"/>\nid = 24011079'))
-        self.assertEqual([n for n, _ in rows], [1])
+        self.assertEqual(rows, [(1, '<inertia ixx="0.00012345678"/>'), (2, "id = <number>")])
+
+    def test_secrets_are_redacted_and_the_code_stays(self):
+        cases = {
+            'TOKEN = "ya29.a0AfH6SMBx1234567890abcdef"': 'TOKEN = "<redacted>"',
+            'auth_token = "abcd1234efgh5678ijkl"': 'auth_token = "<redacted>"',
+            'pwd = "MyPa55word!"': 'pwd = "<redacted>"',
+            'headers = {"Authorization": "Basic dXNlcjpwYXNz"}': 'headers = {"Authorization": "Basic <redacted>"}',
+            'hook = "https://hooks.slack.com/services/T000/B000/XXXXXXXX"': 'hook = "https://hooks.slack.com/<redacted>"',
+            'sifre = "gizli123"': 'sifre = "<redacted>"',
+            '\u015fifre = "gizli123"': '\u015fifre = "<redacted>"',
+            'parola: "Ankara06!"': 'parola: "<redacted>"',
+            'export DB_PASSWORD=hunter2': 'export DB_PASSWORD=<redacted>',
+            'login(password="hunter2")': 'login(password="<redacted>")',
+            'config["password"] = "hunter2"': 'config["password"] = "<redacted>"',
+            'url = "postgres://admin:hunter2@db.example.com/prod"': 'url = "postgres://<redacted>@db.example.com/prod"',
+            'stripe.api_key = "sk_' 'live_51HabcdefghijklmnopqrstuvwX"': 'stripe.api_key = "<redacted>"',
+            'login("hf_abcdefghijklmnopqrstuvwxyz")': 'login("<redacted>")',
+            'mail = "ada@example.com"': 'mail = "<email>"',
+            # Nothing secret here: these stay as they are, so the lesson can still explain them.
+            'client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])': None,
+            'headers = {"Authorization": f"Bearer {token}"}': None,
+            'if password == stored_password:': None,
+            'token = get_token()': None,
+            'f(password=password)': None,
+        }
+        for line, want in cases.items():
+            self.assertEqual(dict(scan.clean_lines(line)), {1: want or line}, line)
+
+    def test_private_key_blocks_are_dropped(self):
+        text = "a = 1\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\nb = 2"
+        self.assertEqual([l for _, l in scan.clean_lines(text)], ["a = 1", "b = 2"])
 
     def test_bundle_shares_budget(self):
         with tempfile.TemporaryDirectory() as d:
